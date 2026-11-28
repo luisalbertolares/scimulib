@@ -22,6 +22,13 @@ def _log_extraction_failure(error: Exception, message: str) -> None:
     log(message)
 
 
+def _extracted_float(value) -> float:
+    try:
+        return float(value)
+    except TypeError as error:
+        raise ValueError(f"Extracted value cannot be converted to float: {value!r}.") from error
+
+
 class VaspParser:
     """
     A class to parse the results of a VASP calculation. It provides methods to 
@@ -708,9 +715,11 @@ class VaspParser:
             VaspExtractionError: If the total energy cannot be extracted from any 
                 of the VASP output files.
         """
+        failures = []
         try:
-            return float(self.extract_vasprun_property("final_energy"))
+            return _extracted_float(self.extract_vasprun_property("final_energy"))
         except (FileNotFoundError, ValueError, AttributeError, VasprunError) as e:
+            failures.append(("vasprun.xml", e))
             _log_extraction_failure(
                 e,
                 f"vasprun.xml failed to provide total energy "
@@ -718,13 +727,14 @@ class VaspParser:
             )
 
         try:
-            return float(
+            return _extracted_float(
                 self.extract_oszicar_property(
                 step_type="ionic", 
                 property_name="energy_without_entropy"
                 )
             )
         except (FileNotFoundError, ValueError, OszicarError) as e:
+            failures.append(("OSZICAR", e))
             _log_extraction_failure(
                 e,
                 f"OSZICAR failed to provide total energy "
@@ -737,14 +747,16 @@ class VaspParser:
                 property_name="total energy"
             )
         except (FileNotFoundError, ValueError, OutcarError) as e:
+            failures.append(("OUTCAR", e))
             _log_extraction_failure(
                 e,
                 f"OUTCAR failed to provide total energy ({type(e).__name__} - {e})."
             )
 
         raise VaspExtractionError(
-            f"Unable to extract final energy from any VASP output files in: {self._directory}."
-        )
+            f"Unable to extract final energy from any VASP output files in: {self._directory}.",
+            failures=tuple(failures),
+        ) from failures[-1][1]
 
     def get_net_magmom(self) -> float:
         """
@@ -768,14 +780,16 @@ class VaspParser:
             VaspExtractionError: If the net magnetic moment cannot be extracted from 
                 any of the VASP output files.
         """
+        failures = []
         try:
-            return float(
+            return _extracted_float(
                 self.extract_oszicar_property(
                 step_type="ionic",
                 property_name="magnetization"
                 )
             )
         except (FileNotFoundError, ValueError, OszicarError) as e:
+            failures.append(("OSZICAR", e))
             _log_extraction_failure(
                 e,
                 f"OSZICAR failed to provide net magnetic moment "
@@ -788,14 +802,16 @@ class VaspParser:
                 property_name="net magnetic moment"
             )
         except (FileNotFoundError, ValueError, OutcarError) as e:
+            failures.append(("OUTCAR", e))
             _log_extraction_failure(
                 e,
                 f"OUTCAR failed to provide net magnetic moment ({type(e).__name__} - {e})."
             )
 
         raise VaspExtractionError(
-            f"Unable to extract net magnetic moment from any VASP output files in: {self._directory}."
-        )
+            f"Unable to extract net magnetic moment from any VASP output files in: {self._directory}.",
+            failures=tuple(failures),
+        ) from failures[-1][1]
 
     def get_structure(self) -> Structure:
         """
@@ -817,9 +833,11 @@ class VaspParser:
             VaspExtractionError: If the geometry cannot be extracted from 
                 any of the VASP output files.
         """
+        failures = []
         try:
             return self.extract_vasprun_property("final_structure")
         except (FileNotFoundError, ValueError, AttributeError, VasprunError) as e:
+            failures.append(("vasprun.xml", e))
             _log_extraction_failure(
                 e,
                 f"vasprun.xml failed to provide geometry "
@@ -829,6 +847,7 @@ class VaspParser:
         try:
             return Structure.from_file(self._poscar_path)
         except (OSError, ValueError, IndexError, TypeError) as e:
+            failures.append(("POSCAR", e))
             _log_extraction_failure(
                 e,
                 f"POSCAR failed to provide geometry "
@@ -837,6 +856,7 @@ class VaspParser:
         try:
             return Structure.from_file(self._contcar_path)
         except (OSError, ValueError, IndexError, TypeError) as e:
+            failures.append(("CONTCAR", e))
             _log_extraction_failure(
                 e,
                 f"CONTCAR failed to provide geometry "
@@ -846,13 +866,15 @@ class VaspParser:
         try:
             return self.extract_outcar_structure()
         except (FileNotFoundError, ValueError, OutcarError) as e:
+            failures.append(("OUTCAR", e))
             _log_extraction_failure(
                 e, f"OUTCAR failed to provide geometry ({type(e).__name__} - {e})."
             )
 
         raise VaspExtractionError(
-            f"Unable to extract geometry from any VASP output files in: {self._directory}."
-        )
+            f"Unable to extract geometry from any VASP output files in: {self._directory}.",
+            failures=tuple(failures),
+        ) from failures[-1][1]
 
     def get_valence_electrons(self) -> dict[str, float]:
         """
@@ -869,10 +891,12 @@ class VaspParser:
             VaspExtractionError: If valence electrons cannot be extracted from 
                 any VASP output files.
         """
+        failures = []
         try:
             valence_electrons = self.extract_outcar_valence_electrons()
             return valence_electrons
         except (FileNotFoundError, ValueError, OutcarError) as e:
+            failures.append(("OUTCAR", e))
             _log_extraction_failure(
                 e,
                 f"Failed to extract valence electrons from OUTCAR "
@@ -883,6 +907,7 @@ class VaspParser:
             valence_electrons = self.extract_potcar_property("nelectrons")
             return valence_electrons
         except (FileNotFoundError, ValueError, PotcarError) as e:
+            failures.append(("POTCAR", e))
             _log_extraction_failure(
                 e,
                 f"Failed to extract valence electrons from POTCAR "
@@ -891,8 +916,9 @@ class VaspParser:
 
         raise VaspExtractionError(
             f"Unable to extract valence electrons from any VASP "
-            f"output files in: {self._directory}."
-        )
+            f"output files in: {self._directory}.",
+            failures=tuple(failures),
+        ) from failures[-1][1]
 
 class BaderParser:
     """

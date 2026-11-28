@@ -9,6 +9,7 @@ import pytest
 
 from pymatgen.core import Lattice, Molecule, Structure
 
+import scimulib.validation_utils as validation_utils
 from scimulib.exceptions import (
     EnergyCalculationError,
     MagneticMomentMismatchError,
@@ -20,7 +21,6 @@ from scimulib.exceptions import (
     VaspExtractionError,
 )
 from scimulib.scimulib import ChemicalEntity, MetalOxide, Nanocluster, SupportedSystem, Surface
-from scimulib.scimulib import _nanocluster_species
 
 
 # Path of the test output files from VASP (Au7Co6 cluster)
@@ -102,7 +102,10 @@ def test_forward_reference_annotations_resolve():
     )
     assert get_type_hints(MetalOxide.__init__)["pristine_reference"] == MetalOxide | None
     assert get_type_hints(MetalOxide.pristine_reference.fget)["return"] == MetalOxide | None
-    assert get_type_hints(_nanocluster_species)["system"] is SupportedSystem
+    assert get_type_hints(
+        validation_utils._nanocluster_species,
+        globalns={**vars(validation_utils), "SupportedSystem": SupportedSystem},
+    )["system"] is SupportedSystem
 
 
 def test_chemical_entity_properties():

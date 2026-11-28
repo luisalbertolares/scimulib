@@ -2,7 +2,7 @@ import math
 from collections.abc import Mapping
 
 from scimulib.exceptions import EnergyCalculationError, StoichiometryError, MissingReferenceError
-from scimulib.validation_utils import validate_vacancy_count
+from scimulib.validation_utils import _validate_vacancy_count
 
 
 def _calculate_energy_difference(
@@ -488,7 +488,7 @@ def calculate_vacancy_formation_energy(
     Note:
         Formula: E_vac = E_defective - E_pristine + num_vacancies * mu_defective_site
     """
-    validate_vacancy_count(num_vacancies)
+    _validate_vacancy_count(num_vacancies)
 
     return _calculate_interaction_energy(
         defective_energy,

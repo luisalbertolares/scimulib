@@ -7,7 +7,7 @@ from pymatgen.core import Lattice, Molecule, Structure
 
 from scimulib.exceptions import MissingSitePropertyError
 from scimulib.scimulib import ChemicalEntity
-from scimulib.visualization import build_py3dmol_view
+from scimulib.visualization_utils import build_py3dmol_view
 
 pytest.importorskip("py3Dmol")
 

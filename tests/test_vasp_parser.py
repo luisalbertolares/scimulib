@@ -131,13 +131,42 @@ def test_missing_vasp_files_are_debug_logged(tmp_path, caplog, method, expected_
     parser = VaspParser(tmp_path)
     caplog.set_level(logging.DEBUG)
 
-    with pytest.raises(VaspExtractionError):
+    with pytest.raises(VaspExtractionError) as caught:
         getattr(parser, method)()
 
+    assert [source for source, _ in caught.value.failures] == expected_sources
+    assert all(isinstance(error, Exception) for _, error in caught.value.failures)
+    assert caught.value.__cause__ is caught.value.failures[-1][1]
     assert len(caplog.records) == len(expected_sources)
     for record, source in zip(caplog.records, expected_sources):
         assert source in record.message
         assert record.levelno == logging.DEBUG
+
+
+@pytest.mark.parametrize("method", ["get_total_energy", "get_net_magmom"])
+def test_nonconvertible_vasp_value_falls_back_to_next_source(tmp_path, monkeypatch, method):
+    parser = VaspParser(tmp_path)
+    if method == "get_total_energy":
+        monkeypatch.setattr(parser, "extract_vasprun_property", lambda *args: None)
+        monkeypatch.setattr(parser, "extract_oszicar_property", lambda **kwargs: -5.0)
+        expected = -5.0
+    else:
+        monkeypatch.setattr(parser, "extract_oszicar_property", lambda **kwargs: None)
+        monkeypatch.setattr(parser, "extract_outcar_property", lambda **kwargs: 2.0)
+        expected = 2.0
+
+    assert getattr(parser, method)() == expected
+
+
+def test_extractor_type_error_is_not_treated_as_invalid_energy(tmp_path, monkeypatch):
+    parser = VaspParser(tmp_path)
+
+    def fail(*args):
+        raise TypeError("extractor failure")
+
+    monkeypatch.setattr(parser, "extract_vasprun_property", fail)
+    with pytest.raises(TypeError, match="extractor failure"):
+        parser.get_total_energy()
 
 @pytest.mark.parametrize(
     ("method", "extractor", "source"),

@@ -1,14 +1,18 @@
 import numpy as np
 import pytest
 
-from scimulib.bader_calc import (
+from scimulib.site_properties_utils import (
     calculate_bader_net_charges,
     sum_bader_magnetic_moments,
     sum_bader_net_charges,
 )
 from scimulib.exceptions import (
+    BaderCalculationError,
+    ChargeNeutralityError,
     InvalidValenceValueError,
     MagneticMomentMismatchError,
+    MissingValenceElementError,
+    SizeMismatchError,
 )
 
 
@@ -27,6 +31,24 @@ def test_calculate_bader_net_charges():
 def test_calculate_bader_net_charges_rejects_invalid_valence(value):
     with pytest.raises(InvalidValenceValueError):
         calculate_bader_net_charges(["A"], [1.0], {"A": value})
+
+
+@pytest.mark.parametrize(
+    ("calculate", "error_type"),
+    [
+        (lambda: calculate_bader_net_charges(["A"], [], {"A": 1.0}), SizeMismatchError),
+        (lambda: calculate_bader_net_charges(["A"], [1.0], {}), MissingValenceElementError),
+        (lambda: sum_bader_net_charges(["A"], [1.0]), ChargeNeutralityError),
+        (
+            lambda: sum_bader_magnetic_moments(["A"], [1.0], 0.0),
+            MagneticMomentMismatchError,
+        ),
+    ],
+)
+def test_bader_calculation_errors_are_specific_and_share_family(calculate, error_type):
+    with pytest.raises(BaderCalculationError) as caught:
+        calculate()
+    assert type(caught.value) is error_type
 
 
 def test_sum_bader_net_charges_sums_the_validated_numeric_values():
