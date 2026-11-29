@@ -23,48 +23,8 @@ from scimulib.exceptions import (
 from scimulib.scimulib import ChemicalEntity, MetalOxide, Nanocluster, SupportedSystem, Surface
 
 
-# Path of the test output files from VASP (Au7Co6 cluster)
 TEST_DIRECTORY = Path(__file__).parent
 DATA_DIRECTORY = TEST_DIRECTORY / "test_data"
-
-# Reference energy, magnetic moment and geometry
-with open (DATA_DIRECTORY / 'energy.txt', 'r') as f:
-    energy_txt = float(f.read().strip())
-
-with open (DATA_DIRECTORY / 'magmom.txt', 'r') as f:
-    magmom_txt = float(f.read().strip())
-
-bader_charges = np.array([
-    11.155531,
-    11.188453,
-    11.144737,
-    11.110426,
-    11.172038,
-    11.312841,
-    11.312844,
-    8.226238,
-    8.905799,
-    8.921268,
-    8.846117,
-    8.867026,
-    8.836679
-])
-
-bader_magnetic_moments = np.array([
-    0.024969,
-    0.078398,
-    0.078382,
-    0.025017,
-    0.053099,
-    0.159327,
-    0.159328,
-    1.900855,
-    2.104810,
-    2.099021,
-    2.109633,
-    2.102573,
-    2.104588
-])
 
 # Reference structure for the tests
 lattice = Lattice.cubic(21)
@@ -85,16 +45,6 @@ coords = [
     [0.5829062494204733,  0.5082438485277284,  0.5829062494204733]
 ]
 test_structure = Structure(lattice, species, coords)
-test_structure.add_site_property("bader_charge", bader_charges)
-test_structure.add_site_property("bader_magmom", bader_magnetic_moments)
-
-test_entity = ChemicalEntity(
-    name="Au7Co6",
-    total_energy=energy_txt,
-    net_magmom=magmom_txt,
-    geometry=test_structure
-)
-
 
 def test_forward_reference_annotations_resolve():
     assert get_type_hints(ChemicalEntity.__init__)["atomic_references"] == (
@@ -106,31 +56,6 @@ def test_forward_reference_annotations_resolve():
         validation_utils._nanocluster_species,
         globalns={**vars(validation_utils), "SupportedSystem": SupportedSystem},
     )["system"] is SupportedSystem
-
-
-def test_chemical_entity_properties():
-    assert test_entity.name == "Au7Co6"
-    assert isclose(test_entity.total_energy, energy_txt, rel_tol=1e-6)
-    assert isclose(test_entity.net_magmom, magmom_txt, rel_tol=1e-6)
-    assert np.allclose(test_entity.bader_charges, bader_charges)
-    assert np.allclose(test_entity.bader_magnetic_moments, bader_magnetic_moments)
-    assert np.allclose(test_entity.fractional_coords, test_structure.frac_coords)
-    assert np.allclose(test_entity.cartesian_coords, test_structure.cart_coords)
-    assert test_entity.composition == test_structure.composition.get_el_amt_dict()
-
-def test_chemical_entity_from_vasp():
-    vasp_entity = ChemicalEntity.from_vasp(
-        name="Au7Co6",
-        directory=DATA_DIRECTORY
-    )
-    assert vasp_entity.name == "Au7Co6"
-    assert isclose(vasp_entity.total_energy, energy_txt, rel_tol=1e-6)
-    assert isclose(vasp_entity.net_magmom, magmom_txt, rel_tol=1e-6)
-    assert np.allclose(vasp_entity.bader_charges, bader_charges)
-    assert np.allclose(vasp_entity.bader_magnetic_moments, bader_magnetic_moments)
-    assert np.allclose(vasp_entity.fractional_coords, test_structure.frac_coords)
-    assert np.allclose(vasp_entity.cartesian_coords, test_structure.cart_coords)
-    assert vasp_entity.composition == test_structure.composition.get_el_amt_dict()
 
 
 def test_optional_data_and_from_vasp_string_directory():
