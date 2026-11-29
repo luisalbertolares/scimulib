@@ -4,12 +4,12 @@ import numpy as np
 import pytest
 
 from scimulib.abinitio_parser import BaderParser
-from scimulib.exceptions import AcfError
+from scimulib.exceptions import AcfError, BaderExtractionError
 
 
 # Path of the test output files from VASP (Au7Co6 cluster)
 TEST_DIRECTORY = Path(__file__).parent
-DATA_DIRECTORY = TEST_DIRECTORY / "test_data"
+DATA_DIRECTORY = TEST_DIRECTORY / "test_data" / "Au7Co6"
 
 # np array for expected charges and magnetic moments
 bader_charges = np.array([
@@ -45,12 +45,37 @@ bader_magnetic_moments = np.array([
 ])
 
 def test_bader_charges_and_magnetic_moments():
+    if (
+        (
+            not (DATA_DIRECTORY / "ACF.dat").is_file()
+            and not (DATA_DIRECTORY / "ACF_charge.dat").is_file()
+        )
+        or not (DATA_DIRECTORY / "ACF_mag.dat").is_file()
+    ):
+        pytest.skip("Bader parser integration data is not available.")
     parser = BaderParser(DATA_DIRECTORY, expected_atoms=13)
     charges = parser.get_charges()
     magnetic_moments = parser.get_magnetic_moments()
 
     assert np.allclose(charges, bader_charges, atol=1e-6)
     assert np.allclose(magnetic_moments, bader_magnetic_moments, atol=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("method", "filename"),
+    [("get_charges", "ACF.dat"), ("get_magnetic_moments", "ACF_mag.dat")],
+)
+@pytest.mark.parametrize("malformed", [False, True])
+def test_bader_extraction_preserves_cause(tmp_path, method, filename, malformed):
+    if malformed:
+        (tmp_path / filename).write_text("invalid", encoding="utf-8")
+    parser = BaderParser(tmp_path)
+
+    with pytest.raises(BaderExtractionError) as caught:
+        getattr(parser, method)()
+
+    expected_cause = AcfError if malformed else FileNotFoundError
+    assert isinstance(caught.value.__cause__, expected_cause)
 
 
 @pytest.mark.parametrize("value", ["nan", "inf", "-inf"])

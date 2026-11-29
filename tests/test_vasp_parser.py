@@ -1,16 +1,24 @@
 from pathlib import Path
+import logging
 
 from math import isclose
 import numpy as np
+import pytest
 
 from pymatgen.core import Lattice, Structure
 
 from scimulib.abinitio_parser import VaspParser
+from scimulib.exceptions import OszicarError, VaspExtractionError
 
 
 # Path of the test output files from VASP (Au7Co6 cluster)
 TEST_DIRECTORY = Path(__file__).parent
-DATA_DIRECTORY = TEST_DIRECTORY / "test_data"
+DATA_DIRECTORY = TEST_DIRECTORY / "test_data" / "Au7Co6"
+if (
+    not (DATA_DIRECTORY / "energy.txt").is_file()
+    or not (DATA_DIRECTORY / "magmom.txt").is_file()
+):
+    pytest.skip("VASP parser integration data is not available.", allow_module_level=True)
 
 # Reference energy, magnetic moment and geometry
 with open (DATA_DIRECTORY / 'energy.txt', 'r') as f:
@@ -84,6 +92,109 @@ def test_vasp_parser_magmom_outcar():
     vasp_parser._vasprun_path = None
     vasp_parser._oszicar_path = None
     assert isclose(vasp_parser.get_net_magmom(), magmom_txt, abs_tol=0.0001)
+
+def test_missing_oszicar_falls_back_to_outcar_without_warning(tmp_path, caplog):
+    parser = VaspParser(DATA_DIRECTORY)
+    parser._oszicar_path = tmp_path / "OSZICAR"
+    caplog.set_level(logging.DEBUG)
+
+    assert isclose(parser.get_net_magmom(), magmom_txt, abs_tol=0.0001)
+    records = [
+        record for record in caplog.records
+        if "OSZICAR failed to provide net magnetic moment" in record.message
+    ]
+    assert len(records) == 1
+    assert records[0].levelno == logging.DEBUG
+
+def test_invalid_oszicar_still_warns_when_using_outcar(monkeypatch, caplog):
+    parser = VaspParser(DATA_DIRECTORY)
+
+    def fail_oszicar(**kwargs):
+        raise OszicarError("invalid OSZICAR")
+
+    monkeypatch.setattr(parser, "extract_oszicar_property", fail_oszicar)
+    caplog.set_level(logging.DEBUG)
+
+    assert isclose(parser.get_net_magmom(), magmom_txt, abs_tol=0.0001)
+    records = [
+        record for record in caplog.records
+        if "OSZICAR failed to provide net magnetic moment" in record.message
+    ]
+    assert len(records) == 1
+    assert records[0].levelno == logging.WARNING
+
+@pytest.mark.parametrize(
+    ("method", "expected_sources"),
+    [
+        ("get_total_energy", ["vasprun.xml", "OSZICAR", "OUTCAR"]),
+        ("get_net_magmom", ["OSZICAR", "OUTCAR"]),
+        ("get_structure", ["vasprun.xml", "POSCAR", "CONTCAR", "OUTCAR"]),
+        ("get_valence_electrons", ["OUTCAR", "POTCAR"]),
+    ],
+)
+def test_missing_vasp_files_are_debug_logged(tmp_path, caplog, method, expected_sources):
+    parser = VaspParser(tmp_path)
+    caplog.set_level(logging.DEBUG)
+
+    with pytest.raises(VaspExtractionError) as caught:
+        getattr(parser, method)()
+
+    assert [source for source, _ in caught.value.failures] == expected_sources
+    assert all(isinstance(error, Exception) for _, error in caught.value.failures)
+    assert caught.value.__cause__ is caught.value.failures[-1][1]
+    assert len(caplog.records) == len(expected_sources)
+    for record, source in zip(caplog.records, expected_sources):
+        assert source in record.message
+        assert record.levelno == logging.DEBUG
+
+
+@pytest.mark.parametrize("method", ["get_total_energy", "get_net_magmom"])
+def test_nonconvertible_vasp_value_falls_back_to_next_source(tmp_path, monkeypatch, method):
+    parser = VaspParser(tmp_path)
+    if method == "get_total_energy":
+        monkeypatch.setattr(parser, "extract_vasprun_property", lambda *args: None)
+        monkeypatch.setattr(parser, "extract_oszicar_property", lambda **kwargs: -5.0)
+        expected = -5.0
+    else:
+        monkeypatch.setattr(parser, "extract_oszicar_property", lambda **kwargs: None)
+        monkeypatch.setattr(parser, "extract_outcar_property", lambda **kwargs: 2.0)
+        expected = 2.0
+
+    assert getattr(parser, method)() == expected
+
+
+def test_extractor_type_error_is_not_treated_as_invalid_energy(tmp_path, monkeypatch):
+    parser = VaspParser(tmp_path)
+
+    def fail(*args):
+        raise TypeError("extractor failure")
+
+    monkeypatch.setattr(parser, "extract_vasprun_property", fail)
+    with pytest.raises(TypeError, match="extractor failure"):
+        parser.get_total_energy()
+
+@pytest.mark.parametrize(
+    ("method", "extractor", "source"),
+    [
+        ("get_total_energy", "extract_vasprun_property", "vasprun.xml"),
+        ("get_structure", "extract_vasprun_property", "vasprun.xml"),
+        ("get_valence_electrons", "extract_outcar_valence_electrons", "OUTCAR"),
+    ],
+)
+def test_vasp_extraction_errors_still_warn(tmp_path, monkeypatch, caplog, method, extractor, source):
+    parser = VaspParser(tmp_path)
+
+    def fail(*args, **kwargs):
+        raise ValueError("invalid output")
+
+    monkeypatch.setattr(parser, extractor, fail)
+    caplog.set_level(logging.DEBUG)
+
+    with pytest.raises(VaspExtractionError):
+        getattr(parser, method)()
+
+    assert source in caplog.records[0].message
+    assert caplog.records[0].levelno == logging.WARNING
 
 def test_vasp_parser_valence_electrons_outcar():
     vasp_parser = VaspParser(DATA_DIRECTORY)

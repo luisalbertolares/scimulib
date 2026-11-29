@@ -36,29 +36,29 @@ from scimulib.scimulib import (
 ```
 
 Geometries are represented with `pymatgen` `Molecule` or `Structure` objects.
-Nanoclusters are non-periodic; surfaces and metal oxides use periodic
-`Structure` geometries.
+Nanoclusters are non-periodic; surfaces, metal oxides and supported systems 
+use periodic `Structure` geometries.
 
 ## Choosing a class
 
 | Class | Use it for |
 | --- | --- |
 | `ChemicalEntity` | A general entity with energy, magnetic moment, and/or geometry data. |
-| `Nanocluster` | A non-periodic cluster or nanoparticle model, including alloy clusters. |
+| `Nanocluster` | A non-periodic cluster or nanoparticle model. It specializes in metallic clusters. |
 | `Surface` | A periodic surface model. |
-| `MetalOxide` | A periodic metal-oxide surface with oxygen-vacancy calculations. |
-| `SupportedSystem` | A nanocluster supported on a surface, represented together with its components. |
+| `MetalOxide` | A periodic metal-oxide surface. |
+| `SupportedSystem` | A nanocluster supported on a surface. |
 
-`Nanocluster`, `Surface`, and `MetalOxide` build on `ChemicalEntity`.
+`Nanocluster`, `Surface`, and `MetalOxide` are subclasses of `ChemicalEntity`.
 `SupportedSystem` also inherits its general entity properties, and requires a
 `Nanocluster` and a `Surface` as components.
 
 ## Common entity data
 
-`ChemicalEntity` is the base class. Its constructor accepts a name, optional
-total energy and net magnetic moment, an optional geometry, and optional
-valence-electron counts. At least one of energy, geometry, or magnetic moment
-must be supplied.
+`ChemicalEntity` is the base class. Its constructor accepts a name, 
+total energy and net magnetic moment, a geometry, and valence-electron counts.
+Although all arguments are optional, at least one of energy, geometry, or 
+magnetic moment must be supplied.
 
 ```python
 from pymatgen.core import Molecule
@@ -67,17 +67,10 @@ from scimulib.scimulib import ChemicalEntity
 atom = ChemicalEntity(
     name="Au atom",
     total_energy=-3.0,
+    net_magnetic_moment=1.0,
     geometry=Molecule(["Au"], [[0, 0, 0]]),
 )
-
-print(atom.composition)       # {"Au": 1.0}
-print(atom.cartesian_coords)  # Cartesian coordinates as a NumPy array
 ```
-
-The geometry and composition properties expose data derived from the stored
-geometry. Assigning a geometry stores a copy; reading `geometry` returns a
-clean copy. Properties that need unavailable data raise a package-specific
-exception rather than returning a fabricated value.
 
 ### Reading VASP output
 
@@ -86,6 +79,8 @@ method parses the available VASP energy, magnetic moment, structure, and
 valence-electron data. It also attempts to read Bader charges and magnetic
 moments when those files are available; unavailable values are logged, and
 construction fails if no usable energy, geometry, or magnetic moment is found.
+Missing VASP and Bader files are logged at debug level during extraction;
+malformed files still produce warnings.
 
 ```python
 entity = ChemicalEntity.from_vasp(
@@ -99,23 +94,135 @@ as `Nanocluster.from_vasp(...)`, `Surface.from_vasp(...)`, or
 `MetalOxide.from_vasp(...)` when the parsed geometry is appropriate for that
 class.
 
-### Geometry, Bader data, and visualization
+You can access to the properties of the entity using the following methods and 
+attributes:
 
-For entities with geometry, useful common properties and methods include:
+| Method/Attribute | Description |
+| --- | --- |
+| `name` | Returns the name of the entity. |
+| `total_energy` | Returns the total energy of the entity. |
+| `net_magnetic_moment` | Returns the net magnetic moment of the entity. |
+| `geometry` | Returns the geometric structure without site properties (Structure or Molecule object). |
+| `valence_electrons` | Returns a dictionary of the valence electrons of each element. |
+| `atomic_references` | Returns a dictionary of stored isolated-atom references keyed by element (see Energy references section for details). |
+
+Properties that have unavailable data raise a package-specific exception.
+
+### Geometry and Bader data
+
+For entities with geometry, you can add site properties, which are additional per-site data 
+such as Bader charges or magnetic moments. With the method `add_site_property`, you can add these 
+properties to the structure; and with `available_site_properties`, you can list the site properties 
+that are currently available.
+
+```python
+entity.add_site_property("bader_charges", [0.1, -0.1, 0.0])
+site_properties = entity.available_site_properties      # Automatically prints the available site properties
+```
+
+Other useful common geometry properties and methods include:
 
 - `composition`, `atomic_fractions`, `symbols`, `atomic_symbols`,
   `cartesian_coords`, and, for periodic structures, `fractional_coords`.
 - `has_same_geometry(other, ...)` to compare compatible molecular or periodic
   geometries.
 - `bader_charges`, `bader_net_charges`, and `bader_magnetic_moments` for
-  per-site values. `sum_bader_charges` and `sum_bader_magmoms` aggregate values
-  by element. Net Bader charges require valence-electron data.
-- `visualize(...)` for an interactive structure viewer and
-  `visualize_property(atom_property=...)` for coloring sites by a property.
+  per-site values. The summed Bader properties are described in
+  [Summed Site Properties Analysis](#summed-site-properties-analysis). Net Bader
+  charges require valence-electron data.
 
 These features require the corresponding geometry or site properties to be
 present. For example, Bader properties are only available if they were parsed
 or added to the geometry.
+
+  **Note:** `bader_net_charges` are derived from `bader_charges` and `valence_electrons` 
+  as the difference between the valence electrons and the Bader charges, and are only 
+  available after they have been calculated or added.
+
+Molecular geometry comparisons use pymatgen's `MoleculeMatcher` and require
+Open Babel's Python bindings. When ignoring species, all atoms are temporarily
+represented as hydrogen; the matcher can still reject equivalent geometries
+with different atom orderings.
+
+## Summed Site Properties Analysis
+
+`sum_site_property(property_name, by_type=True)` sums a per-site property across
+atoms of each species. When the geometry contains active labels in its `"type"`
+site property and `by_type=True`, the result is nested by type and then species:
+`{type_name: {species: sum}}`. Otherwise, it is a flat mapping of species to
+sums. Multi-dimensional site properties are summed along the atom axis.
+
+Convenience properties provide the same analysis for Bader data:
+
+- `sum_bader_net_charges` returns net Bader charges summed by type and species.
+  If net charges are not stored yet, they are calculated from `bader_charges`
+  and `valence_electrons` first.
+- `sum_bader_magnetic_moments` sums the stored Bader magnetic moments by type
+  and species.
+
+```python
+charges_by_species = entity.sum_site_property("bader_charge", by_type=False)
+net_charges_by_type = entity.sum_bader_net_charges
+magnetic_moments_by_type = entity.sum_bader_magnetic_moments
+```
+
+The entity must have geometry and the requested site property. Calculating net
+Bader charges also requires valence-electron data for every species.
+
+## Visualization and plotting of properties
+
+### Interactive visualization
+
+`visualize()` opens an interactive viewer of the entity's geometry.
+`visualize_site_property(property=...)` colors each site by a named site
+property or by a supplied sequence of per-site values, with an accompanying
+color scale. Both methods return a viewer object; the property viewer returns a
+`ColorbarView` containing the viewer and color scale.
+
+Convenience methods visualize the Bader properties:
+
+- `visualize_bader_net_charge(...)` colors sites by their net Bader charges.
+- `visualize_bader_magnetic_moment(...)` colors sites by their Bader magnetic
+  moments.
+
+```python
+entity.visualize()
+entity.visualize_site_property(property="bader_charge", cmap="coolwarm")
+```
+
+The Bader convenience methods require the corresponding site data. For net
+Bader charges, access `bader_net_charges` first to calculate and store values
+from `bader_charges` and `valence_electrons` when necessary. Interactive
+visualization and property color maps require the optional
+`visualization` dependencies described under [Installation](#installation).
+
+### Plotting site properties
+
+`plot_site_property(property_name, ...)` creates a signed bar chart for a
+scalar site property summed by species. By default, atoms are grouped by their
+`"type"` labels when available. Set `sum_by_type=True` to combine all species
+in each type group into one bar; otherwise, species are shown separately within
+each group.
+
+The convenience methods use preconfigured labels and styles:
+
+- `plot_bader_net_charges(...)` plots the stored `"bader_net_charge"` property.
+- `plot_bader_magnetic_moments(...)` plots the stored `"bader_magmom"`
+  property.
+
+```python
+fig, ax = entity.plot_site_property(
+    "bader_charge",
+    by_type=False,
+    show=False,
+)
+```
+
+Plot methods return `(figure, axes)` and show the figure by default. Pass
+`show=False` and an existing `ax` to compose plots in a larger Matplotlib
+figure. The Bader convenience plotters require their site properties to be
+present; access `bader_net_charges` first to calculate and store net charges
+when necessary.
 
 ## Energy references
 
@@ -155,6 +262,10 @@ cohesive_energy = au2.cohesive_energy()
 
 The example energies are illustrative only; provide values from calculations
 performed with a consistent setup.
+
+Other energy references that can be provided include relaxed and frozen monometallic 
+clusters for `Nanocluster` and `SupportedSystem`, and pristine and oxygen references 
+for `MetalOxide` and `SupportedSystem`.
 
 ## Class reference
 

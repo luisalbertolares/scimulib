@@ -1,5 +1,9 @@
+import subprocess
+import sys
+
 import pytest
 
+import scimulib.exceptions as exceptions
 from scimulib.energy_calc import (
     _calculate_energy_difference,
     calculate_adsorption_energy,
@@ -8,7 +12,65 @@ from scimulib.energy_calc import (
     calculate_strain_mixing_energy,
     calculate_vacancy_formation_energy,
 )
-from scimulib.exceptions import EnergyCalculationError, StoichiometryError
+from scimulib.exceptions import (
+    EnergyCalculationError,
+    MissingReferenceError,
+    ScimulibError,
+    StoichiometryError,
+)
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "scimulib.scimulib",
+        "scimulib.validation_utils",
+        "scimulib.energy_calc",
+        "scimulib.abinitio_parser",
+    ],
+)
+def test_module_imports_do_not_depend_on_import_order(module):
+    result = subprocess.run(
+        [sys.executable, "-c", f"import {module}"],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_energy_reference_and_stoichiometry_errors_have_shared_base():
+    assert issubclass(EnergyCalculationError, ScimulibError)
+    assert issubclass(MissingReferenceError, ScimulibError)
+    assert issubclass(StoichiometryError, ScimulibError)
+    assert not issubclass(MissingReferenceError, EnergyCalculationError)
+    assert not issubclass(StoichiometryError, EnergyCalculationError)
+    assert MissingReferenceError("missing", {"O", "Fe"}).missing_species == ["Fe", "O"]
+
+
+@pytest.mark.parametrize(
+    ("error_type", "existing_base"),
+    [
+        (exceptions.MissingDataError, ValueError),
+        (exceptions.MissingGeometryError, ValueError),
+        (exceptions.MismatchedGeometryError, ValueError),
+        (exceptions.NonPeriodicGeometryError, TypeError),
+        (exceptions.MissingSitePropertyError, ValueError),
+        (exceptions.VasprunError, exceptions.VaspExtractionError),
+        (exceptions.OszicarError, exceptions.VaspExtractionError),
+        (exceptions.OutcarError, exceptions.VaspExtractionError),
+        (exceptions.PotcarError, exceptions.VaspExtractionError),
+        (exceptions.AcfError, exceptions.BaderExtractionError),
+        (exceptions.SizeMismatchError, exceptions.BaderCalculationError),
+        (exceptions.MissingValenceElementError, exceptions.BaderCalculationError),
+        (exceptions.InvalidValenceValueError, exceptions.BaderCalculationError),
+        (exceptions.ChargeNeutralityError, exceptions.BaderCalculationError),
+        (exceptions.MagneticMomentMismatchError, exceptions.BaderCalculationError),
+    ],
+)
+def test_custom_exceptions_keep_existing_bases_and_share_scimulib_base(error_type, existing_base):
+    assert issubclass(error_type, existing_base)
+    with pytest.raises(ScimulibError):
+        raise error_type("test")
 
 
 def test_cohesive_energy_validates_atomic_counts_and_calculates_per_atom():

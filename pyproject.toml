@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scimulib"
-version = "0.1.0"
+version = "0.2.0"
 description = "A Python package for post-processing ab initio calculation results of nanoparticle models, surfaces, and supported nanoparticle systems."
 authors = [
     { name = "Luis Alberto Lares Rangel", email = "luis.lares@icat.unam.mx" },
@@ -16,7 +16,7 @@ dynamic = ["dependencies"]
 
 [project.optional-dependencies]
 visualization = ["matplotlib", "py3Dmol"]
-test = ["pytest"]
+test = ["pytest", "openbabel-wheel"]
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}

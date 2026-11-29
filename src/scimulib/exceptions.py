@@ -1,38 +1,53 @@
+class ScimulibError(Exception):
+    """Base exception for custom scimulib errors."""
+    pass
+
+
 # Custom exceptions for ChemicalEntity class in scimulib.
-class MissingDataError(ValueError):
+class MissingDataError(ScimulibError, ValueError):
     """Raised when accessing an attribute that was not provided at initialization."""
     pass
 
 
-class MissingGeometryError(ValueError):
+class MissingGeometryError(ScimulibError, ValueError):
     """Raised when a geometric property is accessed without an assigned geometry."""
     pass
 
 
-class MismatchedGeometryError(ValueError):
+class MismatchedGeometryError(ScimulibError, ValueError):
     """Raised when the geometry of a chemical entity does not match the expected reference geometry."""
     pass
 
-class NonPeriodicGeometryError(TypeError):
+
+class MismatchedDataError(ScimulibError, ValueError):
+    """Raised when the data of a chemical entity does not match the expected reference data."""
+    pass
+
+
+class NonPeriodicGeometryError(ScimulibError, TypeError):
     """Raised when a periodic property is accessed on a non-periodic Molecule."""
     pass
 
 
-class MissingSitePropertyError(ValueError):
+class MissingSitePropertyError(ScimulibError, ValueError):
     """Raised when a required site property is not present in the structure."""
     pass
 
 
 # The following classes define custom exceptions for handling errors related to VASP output file extraction.
-class VaspExtractionError(Exception):
+class VaspExtractionError(ScimulibError):
     """
     Base exception for all errors related to the extraction of data from VASP 
     output files.
     
-    This class allows for catching any VASP-related parsing or extraction failure 
-    using a single general exception.
+    This class allows for catching any VASP-related parsing or extraction failure
+    using a single general exception. When all sources fail, `failures` contains
+    the source name and exception for each attempted source, in order.
     """
-    pass
+
+    def __init__(self, *args: object, failures: tuple[tuple[str, Exception], ...] = ()) -> None:
+        super().__init__(*args)
+        self.failures = failures
 
 
 class VasprunError(VaspExtractionError):
@@ -68,7 +83,7 @@ class PotcarError(VaspExtractionError):
 
 
 # The following classes define custom exceptions for handling errors related to Bader analysis output files.
-class BaderExtractionError(Exception):
+class BaderExtractionError(ScimulibError):
     """
     Base exception for all errors related to the extraction of data from Bader analysis output files.
     """
@@ -82,28 +97,27 @@ class AcfError(BaderExtractionError):
     pass
 
 
-# The following classes define custom exceptions for handling errors related to energy calculations.
-class EnergyCalculationError(Exception):
-    """Base exception for errors occurring during thermodynamic or energy calculations."""
+class EnergyCalculationError(ScimulibError):
+    """Raised when a thermodynamic or energy calculation fails."""
     pass
 
 
-class MissingReferenceError(EnergyCalculationError):
-    """Raised when one or more required reference energies are missing."""
+class MissingReferenceError(ScimulibError):
+    """Raised when one or more required references are missing."""
 
     def __init__(self, message: str, missing_species: set[str] | list[str] | None = None) -> None:
         super().__init__(message)
         self.missing_species = sorted(missing_species) if missing_species is not None else []
 
 
-class StoichiometryError(EnergyCalculationError):
+class StoichiometryError(ScimulibError):
     """Raised when atomic fractions, counts, or stoichiometric coefficients are invalid."""
     pass
 
 
 # Custom exceptions for Bader calculations
-class BaderCalculationError(Exception):
-    """Base exception for errors raised during Bader net charge calculations."""
+class BaderCalculationError(ScimulibError):
+    """Base exception for errors raised during Bader calculations."""
     pass
 
 

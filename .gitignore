@@ -11,3 +11,4 @@ htmlcov/
 dist/
 build/
 *.egg
+tests/test_data

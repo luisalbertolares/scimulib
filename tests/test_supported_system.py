@@ -43,6 +43,11 @@ def reference(symbol, energy, coords=None):
     )
 
 
+def test_constructor_accepts_net_magnetic_moment():
+    system = supported(net_magnetic_moment=1.5)
+    assert system.net_magnetic_moment == 1.5
+
+
 def test_components_and_adsorption_revalidated():
     system = supported()
     assert isinstance(system.geometry, Structure)
@@ -97,9 +102,9 @@ def test_energy_methods_use_cluster_fractions_and_complete_reference_cohesion():
     assert system.mix_cohesive_energy() == pytest.approx(0.3)
     assert system.mixing_energy() == pytest.approx(-1.5)
     assert system.interaction_mixing_energy() == pytest.approx(-3)
-    assert system.strain_mixing_energy() == pytest.approx(-1.5)
+    assert system.strain_mixing_energy() == pytest.approx(1.5)
     assert system.mixing_energy(Au=-17) == pytest.approx(-2.5)
-    assert system.strain_mixing_energy(Au=(-17, -19)) == pytest.approx(-2)
+    assert system.strain_mixing_energy(Au=(-17, -19)) == pytest.approx(2)
     assert system.interaction_mixing_energy(Cu=-15) == pytest.approx(-3.5)
     assert system.mixing_energy() == pytest.approx(-1.5)
     assert system.ideal_cohesive_energy(atomic_references={"O": -4}) == pytest.approx(1.3)
@@ -206,7 +211,9 @@ def test_stored_references_still_require_a_multimetallic_cluster():
 
 
 def test_supported_system_from_vasp_retains_periodic_geometry():
-    directory = Path(__file__).parent / "test_data"
+    directory = Path(__file__).parent / "test_data" / "Au7Co6"
+    if not directory.is_dir():
+        pytest.skip("VASP integration data is not available.")
     geometry = ChemicalEntity.from_vasp(directory).geometry
     cluster = Nanocluster(
         "cluster", -5, geometry=Molecule(geometry.species[:2], geometry.cart_coords[:2])

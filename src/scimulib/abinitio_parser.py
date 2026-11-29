@@ -1,5 +1,6 @@
 import os
 import logging
+import warnings
 from pathlib import Path
 from collections import deque
 from collections.abc import Callable
@@ -15,6 +16,18 @@ from scimulib.exceptions import (
     VaspExtractionError, VasprunError, OszicarError, OutcarError, PotcarError, 
     BaderExtractionError, AcfError
 )
+
+
+def _log_extraction_failure(error: Exception, message: str) -> None:
+    log = logging.debug if isinstance(error, FileNotFoundError) else logging.warning
+    log(message)
+
+
+def _extracted_float(value) -> float:
+    try:
+        return float(value)
+    except TypeError as error:
+        raise ValueError(f"Extracted value cannot be converted to float: {value!r}.") from error
 
 
 class VaspParser:
@@ -122,8 +135,15 @@ class VaspParser:
         # parameters have changed, re-parse the file.
         if self._vasprun is None or self._vasprun_params != current_params:
             try:
-                self._vasprun = Vasprun(self._vasprun_path, **current_params)
-                self._vasprun_params = current_params
+                with warnings.catch_warnings():
+                    warnings.filterwarnings(
+                        "ignore",
+                        message=r"Float overflow .* encountered in vasprun",
+                        category=UserWarning,
+                        module=r"pymatgen\.io\.vasp\.outputs",
+                    )
+                    self._vasprun = Vasprun(self._vasprun_path, **current_params)
+                    self._vasprun_params = current_params
             except Exception as e:
                 raise VasprunError(
                     f"Internal pymatgen failure in Vasprun: {type(e).__name__} - {e}"
@@ -703,23 +723,28 @@ class VaspParser:
             VaspExtractionError: If the total energy cannot be extracted from any 
                 of the VASP output files.
         """
+        failures = []
         try:
-            return float(self.extract_vasprun_property("final_energy"))
+            return _extracted_float(self.extract_vasprun_property("final_energy"))
         except (FileNotFoundError, ValueError, AttributeError, VasprunError) as e:
-            logging.warning(
+            failures.append(("vasprun.xml", e))
+            _log_extraction_failure(
+                e,
                 f"vasprun.xml failed to provide total energy "
                 f"({type(e).__name__} - {e}). Trying OSZICAR."
             )
 
         try:
-            return float(
+            return _extracted_float(
                 self.extract_oszicar_property(
                 step_type="ionic", 
                 property_name="energy_without_entropy"
                 )
             )
         except (FileNotFoundError, ValueError, OszicarError) as e:
-            logging.warning(
+            failures.append(("OSZICAR", e))
+            _log_extraction_failure(
+                e,
                 f"OSZICAR failed to provide total energy "
                 f"({type(e).__name__} - {e}). Trying OUTCAR."
             )
@@ -730,13 +755,16 @@ class VaspParser:
                 property_name="total energy"
             )
         except (FileNotFoundError, ValueError, OutcarError) as e:
-            logging.warning(
+            failures.append(("OUTCAR", e))
+            _log_extraction_failure(
+                e,
                 f"OUTCAR failed to provide total energy ({type(e).__name__} - {e})."
             )
 
         raise VaspExtractionError(
-            f"Unable to extract final energy from any VASP output files in: {self._directory}."
-        )
+            f"Unable to extract final energy from any VASP output files in: {self._directory}.",
+            failures=tuple(failures),
+        ) from failures[-1][1]
 
     def get_net_magmom(self) -> float:
         """
@@ -760,15 +788,18 @@ class VaspParser:
             VaspExtractionError: If the net magnetic moment cannot be extracted from 
                 any of the VASP output files.
         """
+        failures = []
         try:
-            return float(
+            return _extracted_float(
                 self.extract_oszicar_property(
                 step_type="ionic",
                 property_name="magnetization"
                 )
             )
         except (FileNotFoundError, ValueError, OszicarError) as e:
-            logging.warning(
+            failures.append(("OSZICAR", e))
+            _log_extraction_failure(
+                e,
                 f"OSZICAR failed to provide net magnetic moment "
                 f"({type(e).__name__} - {e}). Trying OUTCAR."
             )
@@ -779,13 +810,16 @@ class VaspParser:
                 property_name="net magnetic moment"
             )
         except (FileNotFoundError, ValueError, OutcarError) as e:
-            logging.warning(
+            failures.append(("OUTCAR", e))
+            _log_extraction_failure(
+                e,
                 f"OUTCAR failed to provide net magnetic moment ({type(e).__name__} - {e})."
             )
 
         raise VaspExtractionError(
-            f"Unable to extract net magnetic moment from any VASP output files in: {self._directory}."
-        )
+            f"Unable to extract net magnetic moment from any VASP output files in: {self._directory}.",
+            failures=tuple(failures),
+        ) from failures[-1][1]
 
     def get_structure(self) -> Structure:
         """
@@ -807,10 +841,13 @@ class VaspParser:
             VaspExtractionError: If the geometry cannot be extracted from 
                 any of the VASP output files.
         """
+        failures = []
         try:
             return self.extract_vasprun_property("final_structure")
         except (FileNotFoundError, ValueError, AttributeError, VasprunError) as e:
-            logging.warning(
+            failures.append(("vasprun.xml", e))
+            _log_extraction_failure(
+                e,
                 f"vasprun.xml failed to provide geometry "
                 f"({type(e).__name__} - {e}). Trying POSCAR/CONTCAR."
             )
@@ -818,14 +855,18 @@ class VaspParser:
         try:
             return Structure.from_file(self._poscar_path)
         except (OSError, ValueError, IndexError, TypeError) as e:
-            logging.warning(
+            failures.append(("POSCAR", e))
+            _log_extraction_failure(
+                e,
                 f"POSCAR failed to provide geometry "
                 f"({type(e).__name__} - {e}). Trying CONTCAR."
             )
         try:
             return Structure.from_file(self._contcar_path)
         except (OSError, ValueError, IndexError, TypeError) as e:
-            logging.warning(
+            failures.append(("CONTCAR", e))
+            _log_extraction_failure(
+                e,
                 f"CONTCAR failed to provide geometry "
                 f"({type(e).__name__} - {e}). Trying OUTCAR."
             )
@@ -833,11 +874,15 @@ class VaspParser:
         try:
             return self.extract_outcar_structure()
         except (FileNotFoundError, ValueError, OutcarError) as e:
-            logging.warning(f"OUTCAR failed to provide geometry ({type(e).__name__} - {e}).")
+            failures.append(("OUTCAR", e))
+            _log_extraction_failure(
+                e, f"OUTCAR failed to provide geometry ({type(e).__name__} - {e})."
+            )
 
         raise VaspExtractionError(
-            f"Unable to extract geometry from any VASP output files in: {self._directory}."
-        )
+            f"Unable to extract geometry from any VASP output files in: {self._directory}.",
+            failures=tuple(failures),
+        ) from failures[-1][1]
 
     def get_valence_electrons(self) -> dict[str, float]:
         """
@@ -854,11 +899,14 @@ class VaspParser:
             VaspExtractionError: If valence electrons cannot be extracted from 
                 any VASP output files.
         """
+        failures = []
         try:
             valence_electrons = self.extract_outcar_valence_electrons()
             return valence_electrons
         except (FileNotFoundError, ValueError, OutcarError) as e:
-            logging.warning(
+            failures.append(("OUTCAR", e))
+            _log_extraction_failure(
+                e,
                 f"Failed to extract valence electrons from OUTCAR "
                 f"({type(e).__name__} - {e}). Trying POTCAR."
             )
@@ -867,15 +915,18 @@ class VaspParser:
             valence_electrons = self.extract_potcar_property("nelectrons")
             return valence_electrons
         except (FileNotFoundError, ValueError, PotcarError) as e:
-            logging.warning(
+            failures.append(("POTCAR", e))
+            _log_extraction_failure(
+                e,
                 f"Failed to extract valence electrons from POTCAR "
                 f"({type(e).__name__} - {e})."
             )
 
         raise VaspExtractionError(
             f"Unable to extract valence electrons from any VASP "
-            f"output files in: {self._directory}."
-        )
+            f"output files in: {self._directory}.",
+            failures=tuple(failures),
+        ) from failures[-1][1]
 
 class BaderParser:
     """
@@ -1019,13 +1070,13 @@ class BaderParser:
                 expected_atoms=self._expected_atoms
             )
         except (FileNotFoundError, TypeError, ValueError,AcfError) as e:
-            logging.warning(
+            _log_extraction_failure(
+                e,
                 f"Failed to extract charges from {target_path.name} ({type(e).__name__} - {e})."
             )
-
-        raise BaderExtractionError(
-            f"Unable to extract Bader charges from ACF file in: {self._directory}."
-        )
+            raise BaderExtractionError(
+                f"Unable to extract Bader charges from ACF file in: {self._directory}."
+            ) from e
 
     def get_magnetic_moments(self) -> np.ndarray:
         """
@@ -1045,11 +1096,11 @@ class BaderParser:
                 expected_atoms=self._expected_atoms
             )
         except (FileNotFoundError, TypeError, ValueError, AcfError) as e:
-            logging.warning(
+            _log_extraction_failure(
+                e,
                 f"Failed to extract magnetic moments from {self._acf_mag_path.name} "
                 f"({type(e).__name__} - {e})."
             )
-
-        raise BaderExtractionError(
-            f"Unable to extract Bader magnetic moments from ACF file in: {self._directory}."
-        )
+            raise BaderExtractionError(
+                f"Unable to extract Bader magnetic moments from ACF file in: {self._directory}."
+            ) from e
