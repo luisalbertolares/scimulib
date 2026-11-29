@@ -415,11 +415,11 @@ def calculate_strain_mixing_energy(
             missing_species=missing_references,
         )
 
-    frozen_minus_relaxed = {
-        species: frozen_energies[species] - relaxed_energies[species]
+    relaxed_minus_frozen = {
+        species: relaxed_energies[species] - frozen_energies[species]
         for species in elements
     }
-    return _calculate_weighted_energy(0.0, frozen_minus_relaxed, atomic_fractions)
+    return _calculate_weighted_energy(0.0, relaxed_minus_frozen, atomic_fractions)
 
 
 def calculate_adsorption_energy(

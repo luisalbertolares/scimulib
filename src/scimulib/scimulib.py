@@ -125,7 +125,45 @@ class ChemicalEntity:
         Extraction failures are logged and unavailable properties are omitted.
         The entity can be created with partial data as long as at least one of
         energy, magnetic moment, or geometry is available. Accessing a missing
-        property later raises the corresponding missing-data exception.
+        property later raises the corresponding missing-data exception, but can 
+        be added later with add_site_property method.
+
+        Additionally, references to atomic or other relevant entities can be provided
+        through the `**references` argument, which are used to perform additional 
+        computations. The expected reference types for different classes are detailed 
+        below.
+
+            ChemicalEntity:
+                - `atomic_references`: A mapping from element symbols to isolated
+                    atom `ChemicalEntity` references or their energies.
+            Nanocluster:
+                - `atomic_references`: As for `ChemicalEntity`.
+                - `relaxed_references`: A mapping from element symbols to relaxed
+                    monometallic `Nanocluster` references or their energies.
+                - `frozen_references`: A mapping from element symbols to frozen
+                    monometallic `Nanocluster` references or their energies; entity
+                    references must share the target cluster's geometry.
+            Surface:
+                - `atomic_references`: As for `ChemicalEntity`.
+            MetalOxide:
+                - `atomic_references`: As for `ChemicalEntity`.
+                - `pristine_reference`: A pristine `MetalOxide` for vacancy
+                    calculations.
+                - `oxygen_reference`: A `ChemicalEntity` representing an O2
+                    molecule for vacancy calculations.
+            SupportedSystem:
+                - `nanocluster` and `surface`: Required component instances of
+                    `Nanocluster` and `Surface`, respectively.
+                - `atomic_references`: As for `ChemicalEntity`.
+                - `relaxed_references`: A mapping from nanocluster element symbols
+                    to relaxed `SupportedSystem` references or their energies.
+                - `frozen_references`: A mapping from nanocluster element symbols
+                    to frozen `SupportedSystem` references or their energies;
+                    entity references must share the target system's geometry.
+                - `pristine_reference`: A pristine `SupportedSystem` for vacancy
+                    calculations.
+                - `oxygen_reference`: A `ChemicalEntity` representing an O2
+                    molecule for vacancy calculations.
 
         Args:
             directory (str | Path): The path to the directory containing the VASP 
@@ -133,7 +171,7 @@ class ChemicalEntity:
             name (str, optional): An optional name for the chemical entity. If not
                 provided, the name will default to the directory name.
             **references: Optional reference arguments accepted by the class
-                constructor, such as `atomic_references`.
+                constructor.
 
         Returns:
             cls: An initialized instance of the class containing the parsed VASP data.
@@ -260,7 +298,7 @@ class ChemicalEntity:
         self._total_energy = value
 
     @property
-    def net_magmom(self) -> float:
+    def net_magnetic_moment(self) -> float:
         """
         Returns the net magnetic moment of the chemical entity or raises 
         MissingDataError if not available.
@@ -272,8 +310,8 @@ class ChemicalEntity:
             )
         return self._net_magmom
 
-    @net_magmom.setter
-    def net_magmom(self, value: float | None):
+    @net_magnetic_moment.setter
+    def net_magnetic_moment(self, value: float | None):
         """Sets the net magnetic moment of the chemical entity."""
         if value is not None and not isinstance(value, (float, int)):
             raise TypeError("Net magnetic moment must be a float or None.")
@@ -360,6 +398,15 @@ class ChemicalEntity:
             raise ValueError(f"Site property '{name}' already exists in instance.")
         self._require_geometry.add_site_property(name, values)
 
+    @property
+    def available_site_properties(self) -> list[str]:
+        """Returns a list of available site properties for the structure, if available."""
+        site_properties = list(self._require_geometry.site_properties.keys())
+        print("Available site properties:")
+        for i, prop in enumerate(site_properties):
+            print(f"  [{i}] {prop}")
+        return site_properties
+
     # --- Geometric and Compositional Attributes ---
     # Here we define property getters for geometric and compositional attributes 
     # (i.e. completely derived from the underlying geometry).
@@ -400,15 +447,6 @@ class ChemicalEntity:
         comp = self.composition
         total = sum(comp.values())
         return {el: amt / total for el, amt in comp.items()}
-
-    @property
-    def available_site_properties(self) -> list[str]:
-        """Returns a list of available site properties for the structure, if available."""
-        site_properties = list(self._require_geometry.site_properties.keys())
-        print("Available site properties:")
-        for i, prop in enumerate(site_properties):
-            print(f"  [{i}] {prop}")
-        return site_properties
 
     # --- Geometry Calculation Methods ---
     # In this section, we define methods that calculate derived properties from 
@@ -485,16 +523,15 @@ class ChemicalEntity:
     @property
     def bader_net_charges(self) -> np.ndarray:
         """Returns the net Bader charges as a numpy array, if available."""
-        geometry = self._require_geometry
-        if "bader_net_charge" in geometry.site_properties:
-            return np.array(geometry.site_properties["bader_net_charge"])
+        if "bader_net_charge" in self._require_geometry.site_properties:
+            return np.array(self._require_geometry.site_properties["bader_net_charge"])
         
         bader_net_charges = calculate_bader_net_charges(
             species_list=self.atomic_symbols,
             bader_charges=self.bader_charges,
             valence_electrons=self.valence_electrons
         )
-        geometry.add_site_property("bader_net_charge", bader_net_charges)
+        self._require_geometry.add_site_property("bader_net_charge", bader_net_charges)
         self._bader_net_charges_calculated = True
         return np.array(bader_net_charges)
 
@@ -539,29 +576,29 @@ class ChemicalEntity:
         )
 
     @property
-    def sum_bader_net_charges(
-            self
-    ) -> dict[str, float | np.ndarray] | dict[str, dict[str, float | np.ndarray]]:
+    def sum_bader_net_charges(self) -> dict[str, float] | dict[str, dict[str, float]]:
         """Sum the stored net Bader charges by species and, if defined, by type.
 
         Returns:
-            A species-to-sum mapping, nested by type when grouping is available.
+            dict[str, float] | dict[str, dict[str, float]]: 
+                A species-to-sum mapping, nested by type when grouping is available.
 
         Raises:
             MissingGeometryError: If the entity has no geometry.
             MissingSitePropertyError: If net Bader charges are not stored. Access
                 `bader_net_charges` first to calculate and store them if needed.
         """
+        if "bader_net_charge" not in self._require_geometry.site_properties:
+            self.bader_net_charges
         return self.sum_site_property("bader_net_charge", by_type=True)
 
     @property
-    def sum_bader_magnetic_moments(
-            self
-    ) -> dict[str, float | np.ndarray] | dict[str, dict[str, float | np.ndarray]]:
+    def sum_bader_magnetic_moments(self) -> dict[str, float] | dict[str, dict[str, float]]:
         """Sum Bader magnetic moments by species and, if defined, by type.
 
         Returns:
-            A species-to-sum mapping, nested by type when grouping is available.
+            dict[str, float] | dict[str, dict[str, float]]: 
+                A species-to-sum mapping, nested by type when grouping is available.
 
         Raises:
             MissingGeometryError: If the entity has no geometry.

@@ -1,5 +1,6 @@
 import os
 import logging
+import warnings
 from pathlib import Path
 from collections import deque
 from collections.abc import Callable
@@ -134,8 +135,15 @@ class VaspParser:
         # parameters have changed, re-parse the file.
         if self._vasprun is None or self._vasprun_params != current_params:
             try:
-                self._vasprun = Vasprun(self._vasprun_path, **current_params)
-                self._vasprun_params = current_params
+                with warnings.catch_warnings():
+                    warnings.filterwarnings(
+                        "ignore",
+                        message=r"Float overflow .* encountered in vasprun",
+                        category=UserWarning,
+                        module=r"pymatgen\.io\.vasp\.outputs",
+                    )
+                    self._vasprun = Vasprun(self._vasprun_path, **current_params)
+                    self._vasprun_params = current_params
             except Exception as e:
                 raise VasprunError(
                     f"Internal pymatgen failure in Vasprun: {type(e).__name__} - {e}"

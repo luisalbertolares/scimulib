@@ -219,10 +219,10 @@ def sum_site_property_by_species(
 
     Returns:
         dict: `{species_symbol: sum_value}` when `type` is `None` or contains no
-        active labels, or `{type_name: {species_symbol: sum_value}}` when at
-        least one type label is present. `sum_value` is a Python `float` if
-        `site_property` is 1D, or a `np.ndarray` of shape
-        `site_property.shape[1:]` otherwise.
+            active labels, or `{type_name: {species_symbol: sum_value}}` when at 
+            least one type label is present. `sum_value` is a Python `float` if 
+            `site_property` is 1D, or a `np.ndarray` of shape `site_property.shape[1:]` 
+            otherwise.
 
     Raises:
         ValueError: If `species_list` is not 1D, if `site_property` has fewer
