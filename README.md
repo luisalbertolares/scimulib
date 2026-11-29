@@ -67,6 +67,7 @@ from scimulib.scimulib import ChemicalEntity
 atom = ChemicalEntity(
     name="Au atom",
     total_energy=-3.0,
+    net_magnetic_moment=1.0,
     geometry=Molecule(["Au"], [[0, 0, 0]]),
 )
 ```

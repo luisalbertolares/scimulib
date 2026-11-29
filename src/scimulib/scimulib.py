@@ -6,7 +6,6 @@ from collections.abc import Mapping, Sequence
 import matplotlib.pyplot as plt
 
 import numpy as np
-import math
 
 from pymatgen.core import Molecule, Structure
 from pymatgen.analysis.molecule_matcher import MoleculeMatcher
@@ -27,7 +26,8 @@ from scimulib.exceptions import (
 )
 from scimulib.abinitio_parser import VaspParser, BaderParser
 from scimulib.site_properties_utils import (
-    calculate_bader_net_charges, sum_site_property_by_species
+    calculate_bader_net_charges, sum_bader_magnetic_moments,
+    sum_bader_net_charges, sum_site_property_by_species
 )
 from scimulib.energy_calc import (
     calculate_cohesive_energy, calculate_ideal_cohesive_energy, calculate_mixing_energy,
@@ -56,7 +56,7 @@ class ChemicalEntity:
             self, 
             name: str, 
             total_energy: float | None = None, 
-            net_magmom: float | None = None, 
+            net_magnetic_moment: float | None = None,
             geometry: Structure | Molecule | None = None,
             valence_electrons: dict[str, float] | None = None,
             *,
@@ -68,7 +68,7 @@ class ChemicalEntity:
         Attributes:
             name (str): The name of the chemical entity.
             total_energy (float | None): The total energy of the chemical entity.
-            net_magmom (float | None): The net magnetic moment of the chemical entity.
+            net_magnetic_moment (float | None): The net magnetic moment of the chemical entity.
             geometry (Structure | Molecule | None): The geometric structure of the
                 chemical entity. A copy is stored so later changes to the supplied
                 object do not change this entity.
@@ -84,7 +84,7 @@ class ChemicalEntity:
 
         self.name = name
         self.total_energy = total_energy
-        self.net_magmom = net_magmom
+        self.net_magnetic_moment = net_magnetic_moment
         self.geometry = geometry
         self.valence_electrons = valence_electrons
 
@@ -194,12 +194,12 @@ class ChemicalEntity:
             total_energy = None
 
         try:
-            net_magmom = vasp_parser.get_net_magmom()
+            net_magnetic_moment = vasp_parser.get_net_magmom()
         except VaspExtractionError as e:
             logging.warning(
                 f"{cls.__name__} '{entity_name}': {e}"
             )
-            net_magmom = None
+            net_magnetic_moment = None
 
         try:
             structure = vasp_parser.get_structure()
@@ -252,7 +252,7 @@ class ChemicalEntity:
         return cls(
             name=entity_name,
             total_energy=total_energy,
-            net_magmom=net_magmom,
+            net_magnetic_moment=net_magnetic_moment,
             geometry=structure,
             valence_electrons=valence_electrons,
             **references,
@@ -588,9 +588,13 @@ class ChemicalEntity:
             MissingSitePropertyError: If net Bader charges are not stored. Access
                 `bader_net_charges` first to calculate and store them if needed.
         """
-        if "bader_net_charge" not in self._require_geometry.site_properties:
-            self.bader_net_charges
-        return self.sum_site_property("bader_net_charge", by_type=True)
+        net_charges = self.bader_net_charges
+        site_types = self._require_geometry.site_properties.get("type")
+        return sum_bader_net_charges(
+            self.atomic_symbols,
+            net_charges,
+            type=site_types,
+        )
 
     @property
     def sum_bader_magnetic_moments(self) -> dict[str, float] | dict[str, dict[str, float]]:
@@ -604,7 +608,13 @@ class ChemicalEntity:
             MissingGeometryError: If the entity has no geometry.
             MissingSitePropertyError: If Bader magnetic moments are not stored.
         """
-        return self.sum_site_property("bader_magmom", by_type=True)
+        site_types = self._require_geometry.site_properties.get("type")
+        return sum_bader_magnetic_moments(
+            self.atomic_symbols,
+            self.bader_magnetic_moments,
+            self.net_magnetic_moment,
+            type=site_types,
+        )
 
     # --- Energy Calculation Methods ---
     # The following methods correspond to energy calculations and related properties
@@ -1197,7 +1207,7 @@ class Nanocluster(ChemicalEntity):
             self, 
             name: str, 
             total_energy: float | None = None, 
-            net_magmom: float | None = None, 
+            net_magnetic_moment: float | None = None,
             geometry: Molecule | None = None, 
             valence_electrons: dict[str, int] | None = None,
             *,
@@ -1211,7 +1221,7 @@ class Nanocluster(ChemicalEntity):
         Args:
             name: Non-empty name of the nanocluster.
             total_energy: Total energy, or None if unavailable.
-            net_magmom: Net magnetic moment, or None if unavailable.
+            net_magnetic_moment: Net magnetic moment, or None if unavailable.
             geometry: A `Molecule`, `Structure`, or None. Structures are converted
                 to molecules using Cartesian coordinates.
             valence_electrons: Element symbols mapped to valence-electron counts,
@@ -1223,7 +1233,8 @@ class Nanocluster(ChemicalEntity):
                 least two metallic elements. Numeric energies cannot be checked
                 for cluster size, composition, or geometry.
         """
-        super().__init__(name=name, total_energy=total_energy, net_magmom=net_magmom,
+        super().__init__(name=name, total_energy=total_energy,
+                         net_magnetic_moment=net_magnetic_moment,
                          geometry=geometry, valence_electrons=valence_electrons,
                          atomic_references=atomic_references)
         self._relaxed_references = _RELAXED_CLUSTER.store(self, relaxed_references)
@@ -1497,7 +1508,7 @@ class Surface(ChemicalEntity):
         self, 
         name: str, 
         total_energy: float | None = None, 
-        net_magmom: float | None = None, 
+        net_magnetic_moment: float | None = None,
         geometry: Structure | None = None, 
         valence_electrons: dict[str, int] | None = None,
         *,
@@ -1509,13 +1520,14 @@ class Surface(ChemicalEntity):
         Attributes:
             name (str): The name of the surface model.
             total_energy (float | None): The total energy of the surface model.
-            net_magmom (float | None): The net magnetic moment of the surface model.
+            net_magnetic_moment (float | None): The net magnetic moment of the surface model.
             geometry (Structure | None): The geometry of the surface model.
             valence_electrons (dict[str, int] | None): The valence electrons of the 
                 surface model.
             atomic_references: Isolated atoms or their energies, keyed by element.
         """
-        super().__init__(name=name, total_energy=total_energy, net_magmom=net_magmom,
+        super().__init__(name=name, total_energy=total_energy,
+                         net_magnetic_moment=net_magnetic_moment,
                          geometry=geometry, valence_electrons=valence_electrons,
                          atomic_references=atomic_references)
 
@@ -1527,7 +1539,7 @@ class MetalOxide(Surface):
         self, 
         name: str, 
         total_energy: float | None = None, 
-        net_magmom: float | None = None, 
+        net_magnetic_moment: float | None = None,
         geometry: Structure | None = None, 
         valence_electrons: dict[str, int] | None = None,
         *,
@@ -1541,7 +1553,7 @@ class MetalOxide(Surface):
         Attributes:
             name (str): The name of the metal oxide surface model.
             total_energy (float | None): The total energy of the metal oxide surface model.
-            net_magmom (float | None): The net magnetic moment of the metal oxide surface model.
+            net_magnetic_moment (float | None): The net magnetic moment of the metal oxide surface model.
             geometry (Structure | None): The geometry of the metal oxide surface model.
             valence_electrons (dict[str, int] | None): The valence electrons of the 
                 metal oxide surface model.
@@ -1551,7 +1563,8 @@ class MetalOxide(Surface):
                 When both are provided, their mass balance is checked against
                 the number of missing oxygen atoms inferred from the geometries.
         """
-        super().__init__(name=name, total_energy=total_energy, net_magmom=net_magmom,
+        super().__init__(name=name, total_energy=total_energy,
+                         net_magnetic_moment=net_magnetic_moment,
                          geometry=geometry, valence_electrons=valence_electrons,
                          atomic_references=atomic_references)
         if pristine_reference is not None:
@@ -1668,7 +1681,7 @@ class SupportedSystem(ChemicalEntity):
         self,
         name: str,
         total_energy: float | None = None,
-        net_magmom: float | None = None,
+        net_magnetic_moment: float | None = None,
         geometry: Structure | Molecule | None = None,
         valence_electrons: dict[str, float] | None = None,
         *,
@@ -1685,7 +1698,7 @@ class SupportedSystem(ChemicalEntity):
         Args:
             name: Name of the supported system.
             total_energy: Total energy, or None if unavailable.
-            net_magmom: Net magnetic moment, or None if unavailable.
+            net_magnetic_moment: Net magnetic moment, or None if unavailable.
             geometry: Combined geometry of the supported system.
             valence_electrons: Valence-electron counts keyed by element.
             nanocluster: Isolated nanocluster component.
@@ -1718,7 +1731,7 @@ class SupportedSystem(ChemicalEntity):
         self._nanocluster = nanocluster
         self._surface = surface
         super().__init__(
-            name, total_energy, net_magmom, geometry, valence_electrons,
+            name, total_energy, net_magnetic_moment, geometry, valence_electrons,
             atomic_references=atomic_references,
         )
         self._validate_components()

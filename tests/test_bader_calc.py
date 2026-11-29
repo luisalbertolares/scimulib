@@ -68,6 +68,34 @@ def test_sum_bader_magnetic_moments_uses_absolute_tolerance():
         )
 
 
+def test_bader_sums_validate_total_once_when_type_groups_overlap():
+    types = [["surface", "cluster"], ["surface"]]
+    assert sum_bader_net_charges(["Au", "O"], [0.5, -0.5], type=types) == {
+        "surface": {"Au": 0.5, "O": -0.5},
+        "cluster": {"Au": 0.5},
+    }
+    assert sum_bader_magnetic_moments(["Au", "O"], [1, 2], 3, type=types) == {
+        "surface": {"Au": 1.0, "O": 2.0},
+        "cluster": {"Au": 1.0},
+    }
+
+
+@pytest.mark.parametrize(
+    "sum_values",
+    [
+        lambda values: sum_bader_net_charges(["A", "B"], values),
+        lambda values: sum_bader_magnetic_moments(["A", "B"], values, 0.0),
+    ],
+)
+def test_bader_sums_reuse_site_property_validation(sum_values):
+    with pytest.raises(SizeMismatchError):
+        sum_values([0.0])
+    with pytest.raises(ValueError, match="non-finite"):
+        sum_values([0.0, float("nan")])
+    with pytest.raises(ValueError, match="1D"):
+        sum_values([[0.0], [0.0]])
+
+
 @pytest.mark.parametrize("atol", [-1.0, float("nan"), float("inf"), True])
 def test_bader_sums_reject_invalid_tolerance(atol):
     with pytest.raises(ValueError, match="Absolute tolerance"):

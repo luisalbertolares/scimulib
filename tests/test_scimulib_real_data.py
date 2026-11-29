@@ -8,6 +8,9 @@ from math import isclose
 # Path of the test output files from VASP (Au7Co6 cluster)
 TEST_DIRECTORY = Path(__file__).parent
 DATA_DIRECTORY = TEST_DIRECTORY / "test_data"
+if not (DATA_DIRECTORY / "Au7Co6" / "vasprun.xml").is_file():
+    pytest.skip("VASP and Bader integration data is not available.", allow_module_level=True)
+
 Au7Co6_DIR = DATA_DIRECTORY / "Au7Co6"
 Au1_DIR = DATA_DIRECTORY / "Au1"
 Co1_DIR = DATA_DIRECTORY / "Co1"

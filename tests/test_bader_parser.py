@@ -9,7 +9,7 @@ from scimulib.exceptions import AcfError, BaderExtractionError
 
 # Path of the test output files from VASP (Au7Co6 cluster)
 TEST_DIRECTORY = Path(__file__).parent
-DATA_DIRECTORY = TEST_DIRECTORY / "test_data"
+DATA_DIRECTORY = TEST_DIRECTORY / "test_data" / "Au7Co6"
 
 # np array for expected charges and magnetic moments
 bader_charges = np.array([
@@ -45,6 +45,14 @@ bader_magnetic_moments = np.array([
 ])
 
 def test_bader_charges_and_magnetic_moments():
+    if (
+        (
+            not (DATA_DIRECTORY / "ACF.dat").is_file()
+            and not (DATA_DIRECTORY / "ACF_charge.dat").is_file()
+        )
+        or not (DATA_DIRECTORY / "ACF_mag.dat").is_file()
+    ):
+        pytest.skip("Bader parser integration data is not available.")
     parser = BaderParser(DATA_DIRECTORY, expected_atoms=13)
     charges = parser.get_charges()
     magnetic_moments = parser.get_magnetic_moments()

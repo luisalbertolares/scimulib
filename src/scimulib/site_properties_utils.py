@@ -2,7 +2,8 @@ from collections.abc import Iterable, Sequence
 import numpy as np
 
 from scimulib.exceptions import (
-    SizeMismatchError, InvalidValenceValueError, MissingValenceElementError
+    ChargeNeutralityError, InvalidValenceValueError, MagneticMomentMismatchError,
+    MissingValenceElementError, SizeMismatchError
 )
 
 
@@ -277,3 +278,77 @@ def sum_site_property_by_species(
             result[sp] = float(total) if is_scalar_prop else total
 
     return result
+
+
+def _validate_bader_tolerance(atol: float) -> None:
+    """Require a finite, non-negative absolute tolerance."""
+    if (
+        isinstance(atol, (bool, np.bool_))
+        or not isinstance(atol, (int, float, np.integer, np.floating))
+        or not np.isfinite(atol)
+        or atol < 0
+    ):
+        raise ValueError(
+            f"Absolute tolerance must be finite and non-negative, got {atol!r}."
+        )
+
+
+def sum_bader_net_charges(
+    species_list: Sequence[str] | np.ndarray,
+    net_charges: Sequence[float] | np.ndarray,
+    *,
+    atol: float = 1e-2,
+    type: Sequence | np.ndarray | None = None,
+) -> dict[str, float] | dict[str, dict[str, float]]:
+    """Sum net Bader charges by species and require charge neutrality."""
+    _validate_bader_tolerance(atol)
+    charges = np.asarray(net_charges, dtype=float)
+    if charges.ndim != 1:
+        raise ValueError(f"Net Bader charges must be 1D, got {charges.ndim}D.")
+    summed = sum_site_property_by_species(
+        species_list, charges, property_name="Net Bader charges", type=type
+    )
+    total_charge = float(np.sum(charges))
+    if not np.isfinite(total_charge) or abs(total_charge) > atol:
+        raise ChargeNeutralityError(
+            f"Net Bader charges sum to {total_charge}, exceeding absolute "
+            f"tolerance {atol}."
+        )
+    return summed
+
+
+def sum_bader_magnetic_moments(
+    species_list: Sequence[str] | np.ndarray,
+    magnetic_moments: Sequence[float] | np.ndarray,
+    total_magnetic_moment: float,
+    *,
+    atol: float = 1e-2,
+    type: Sequence | np.ndarray | None = None,
+) -> dict[str, float] | dict[str, dict[str, float]]:
+    """Sum Bader moments by species and validate against the total moment."""
+    _validate_bader_tolerance(atol)
+    moments = np.asarray(magnetic_moments, dtype=float)
+    if moments.ndim != 1:
+        raise ValueError(f"Bader magnetic moments must be 1D, got {moments.ndim}D.")
+    summed = sum_site_property_by_species(
+        species_list, moments, property_name="Bader magnetic moments", type=type
+    )
+    if (
+        isinstance(total_magnetic_moment, (bool, np.bool_))
+        or not isinstance(
+            total_magnetic_moment, (int, float, np.integer, np.floating)
+        )
+        or not np.isfinite(total_magnetic_moment)
+    ):
+        raise ValueError("Total magnetic moment must be a finite number.")
+
+    summed_moment = float(np.sum(moments))
+    if (
+        not np.isfinite(summed_moment)
+        or abs(summed_moment - total_magnetic_moment) > atol
+    ):
+        raise MagneticMomentMismatchError(
+            f"Bader magnetic moments sum to {summed_moment}, but the total magnetic "
+            f"moment is {total_magnetic_moment} (absolute tolerance {atol})."
+        )
+    return summed

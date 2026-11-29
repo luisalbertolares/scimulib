@@ -13,7 +13,12 @@ from scimulib.exceptions import OszicarError, VaspExtractionError
 
 # Path of the test output files from VASP (Au7Co6 cluster)
 TEST_DIRECTORY = Path(__file__).parent
-DATA_DIRECTORY = TEST_DIRECTORY / "test_data"
+DATA_DIRECTORY = TEST_DIRECTORY / "test_data" / "Au7Co6"
+if (
+    not (DATA_DIRECTORY / "energy.txt").is_file()
+    or not (DATA_DIRECTORY / "magmom.txt").is_file()
+):
+    pytest.skip("VASP parser integration data is not available.", allow_module_level=True)
 
 # Reference energy, magnetic moment and geometry
 with open (DATA_DIRECTORY / 'energy.txt', 'r') as f:

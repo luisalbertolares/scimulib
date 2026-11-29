@@ -58,16 +58,42 @@ def test_forward_reference_annotations_resolve():
     )["system"] is SupportedSystem
 
 
-def test_optional_data_and_from_vasp_string_directory():
+@pytest.mark.parametrize("entity_class", [ChemicalEntity, Nanocluster, Surface, MetalOxide])
+def test_constructor_accepts_net_magnetic_moment(entity_class):
+    entity = entity_class("magnetic", net_magnetic_moment=1.5)
+    assert entity.net_magnetic_moment == 1.5
+
+
+def test_optional_data_and_from_vasp_string_directory(tmp_path, monkeypatch):
     entity = ChemicalEntity("H", geometry=Molecule(["H"], [[0, 0, 0]]))
     with pytest.raises(MissingDataError):
         _ = entity.total_energy
     with pytest.raises(MissingDataError):
-        _ = entity.net_magmom
+        _ = entity.net_magnetic_moment
     assert ChemicalEntity("energy only", total_energy=-1).total_energy == -1
     with pytest.raises(ValueError):
         ChemicalEntity("empty")
-    assert ChemicalEntity.from_vasp(str(DATA_DIRECTORY)).name == DATA_DIRECTORY.name
+
+    class Parser:
+        def __init__(self, directory):
+            pass
+
+        def get_total_energy(self):
+            return -1.0
+
+        def get_net_magmom(self):
+            return 0.0
+
+        def get_structure(self):
+            return Molecule(["H"], [[0, 0, 0]])
+
+        def get_valence_electrons(self):
+            return {"H": 1.0}
+
+    monkeypatch.setattr("scimulib.scimulib.VaspParser", Parser)
+    entity = ChemicalEntity.from_vasp(str(tmp_path))
+    assert entity.name == tmp_path.name
+    assert entity.net_magnetic_moment == 0.0
 
 
 def test_from_vasp_handles_missing_optional_properties(tmp_path, monkeypatch):
@@ -92,6 +118,8 @@ def test_from_vasp_handles_missing_optional_properties(tmp_path, monkeypatch):
     assert entity.composition == {"H": 1.0}
     with pytest.raises(MissingDataError):
         _ = entity.total_energy
+    with pytest.raises(MissingDataError):
+        _ = entity.net_magnetic_moment
 
 
 @pytest.mark.parametrize("malformed", [False, True])
@@ -211,13 +239,13 @@ def test_frozen_cluster_geometry_comparison_with_openbabel():
 def test_summed_magnetic_moments_follow_updated_total():
     entity = ChemicalEntity(
         "H",
-        net_magmom=1,
+        net_magnetic_moment=1,
         geometry=Molecule(["H"], [[0, 0, 0]], site_properties={"bader_magmom": [1]}),
     )
-    assert entity.sum_bader_magmoms == {"H": 1.0}
-    entity.net_magmom = 2
+    assert entity.sum_bader_magnetic_moments == {"H": 1.0}
+    entity.net_magnetic_moment = 2
     with pytest.raises(MagneticMomentMismatchError):
-        _ = entity.sum_bader_magmoms
+        _ = entity.sum_bader_magnetic_moments
 
 
 def test_cohesive_energy_mixing_for_numeric_and_entity_references():
@@ -382,9 +410,26 @@ def test_named_frozen_reference_geometry_checked_once(monkeypatch, stored):
     assert matches == [(alloy, au)]
 
 
-def test_from_vasp_accepts_constructor_references():
+def test_from_vasp_accepts_constructor_references(tmp_path, monkeypatch):
+    class Parser:
+        def __init__(self, directory):
+            pass
+
+        def get_total_energy(self):
+            return -2.0
+
+        def get_net_magmom(self):
+            return 0.0
+
+        def get_structure(self):
+            return Molecule(["Au", "Cu"], [[0, 0, 0], [1, 0, 0]])
+
+        def get_valence_electrons(self):
+            return {}
+
+    monkeypatch.setattr("scimulib.scimulib.VaspParser", Parser)
     alloy = Nanocluster.from_vasp(
-        DATA_DIRECTORY, atomic_references={"Au": -1},
+        tmp_path, atomic_references={"Au": -1},
         relaxed_references={"Au": -4},
     )
     assert alloy.atomic_references == {"Au": -1}
