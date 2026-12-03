@@ -8,7 +8,7 @@ import numpy as np
 from pymatgen.core import Molecule, Structure
 
 RenderStyle = Literal["ball_and_stick", "spacefill", "stick"]
-AxesMode = Literal["cartesian", "cell"]
+AxesMode = Literal["auto", "cartesian", "cell"]
 LabelMode = Literal["symbol", "index", "symbol_index"]
 
 
@@ -43,6 +43,28 @@ class ColorbarView:
     def __getattr__(self, name: str) -> Any:
         """Forwards attribute and method lookups to the underlying py3Dmol view."""
         return getattr(self.view, name)
+
+
+def _cell_directions(target: Structure) -> np.ndarray:
+    """Returns lattice directions in the Cartesian convention used by py3Dmol CIFs."""
+    alpha, beta, gamma = np.deg2rad(target.lattice.angles)
+    sin_gamma = np.sin(gamma)
+    cos_gamma = np.cos(gamma)
+
+    # Pymatgen's Cartesian lattice matrix may be arbitrarily rotated. py3Dmol
+    # rebuilds CIF coordinates with a along x and b in the xy plane.
+    c_x = np.cos(beta)
+    c_y = (np.cos(alpha) - c_x * cos_gamma) / sin_gamma
+    c_z = np.sqrt(max(0.0, 1.0 - c_x * c_x - c_y * c_y))
+    directions = np.array(
+        [
+            [1.0, 0.0, 0.0],
+            [cos_gamma, sin_gamma, 0.0],
+            [c_x, c_y, c_z],
+        ]
+    )
+    directions[np.isclose(directions, 0.0, atol=1e-12)] = 0.0
+    return directions
 
 
 def _map_values_to_hex(
@@ -171,29 +193,28 @@ def _add_axes_gizmo(
     Args:
         view: Active `py3Dmol.view` instance.
         target: Periodic `Structure` or non-periodic `Molecule` being rendered.
-        mode: Coordinate system for the axes triad. `'cartesian'` draws orthogonal
-            (x, y, z) vectors; `'cell'` draws normalized lattice vectors (a, b, c).
+        mode: Coordinate system for the axes triad. `'cartesian'` uses orthogonal
+            (x, y, z) vectors and `'cell'` uses normalized lattice vectors.
         length: Scale factor for the overlay arrows; 2.0 is the default size.
 
     Raises:
-        ValueError: If `mode` is `'cell'` for a non-periodic `Molecule`, or if an
-            unsupported `mode` value is provided.
+        ValueError: If `mode` resolves to `'cell'` for a non-periodic `Molecule`,
+            or if an unsupported `mode` value is provided.
     """
     if mode == "cell":
         if not isinstance(target, Structure):
             raise ValueError(
                 "Cell axes ('cell') can only be drawn for periodic Structure objects."
             )
-        raw_vectors = target.lattice.matrix
-        norms = np.linalg.norm(raw_vectors, axis=1, keepdims=True)
-        vectors = (raw_vectors / norms) * length
+        vectors = _cell_directions(target) * length
         labels = ("a", "b", "c")
     elif mode == "cartesian":
         vectors = np.eye(3) * length
         labels = ("x", "y", "z")
     else:
         raise ValueError(
-            f"Unsupported axes mode '{mode}'. Choose from: 'cartesian', 'cell', or None."
+            f"Unsupported axes mode '{mode}'. "
+            "Choose from: 'auto', 'cartesian', 'cell', or None."
         )
 
     axes_data = json.dumps(
@@ -224,7 +245,9 @@ def _add_axes_gizmo(
     host.appendChild(svg);
 
     function updateAxes(view) {
-        const rotation = new $3Dmol.Quaternion(view[4], view[5], view[6], view[7]);
+        const rotation = new $3Dmol.Quaternion(
+            view[4], view[5], view[6], view[7]
+        ).conjugate();
         const projected = axes.map(axis => {
             const vector = new $3Dmol.Vector3(...axis.vector).applyQuaternion(rotation);
             return {axis, vector};
@@ -369,7 +392,7 @@ def build_py3dmol_view(
     repeat: tuple[int, int, int] = (1, 1, 1),
     show_unit_cell: bool = True,
     element_colors: Mapping[str, str] | None = None,
-    axes: AxesMode | None = "cartesian",
+    axes: AxesMode | bool | None = "auto",
     axes_length: float = 2.0,
     hover_labels: bool | LabelMode = True,
     index_base: Literal[0, 1] = 0,
@@ -396,8 +419,11 @@ def build_py3dmol_view(
             `Structure` objects. Defaults to True.
         element_colors: Optional mapping from element symbols to CSS or hex color
             strings. Ignored when `property_values` is provided.
-        axes: Reference axes fixed in the viewer's lower-right corner (`'cartesian'`,
-            `'cell'`, or `None` to hide). Defaults to `'cartesian'`.
+        axes: Reference axes fixed in the viewer's lower-right corner. The default
+            `'auto'` shows lattice directions for periodic structures and Cartesian
+            directions for molecules. Explicit choices are `'cartesian'` and
+            `'cell'`; `True` is equivalent to `'auto'`, while `False` or `None`
+            hides the overlay.
         axes_length: Scale factor for the overlay arrows. Defaults to 2.0.
         hover_labels: Controls interactive mouseover tooltips on atoms. Pass `True`
             (equivalent to `'symbol_index'`) for symbol and index, `'symbol'` for
@@ -461,7 +487,18 @@ def build_py3dmol_view(
         )
         view.addModel(target.to(fmt="cif"), "cif")
         if show_unit_cell:
-            view.addUnitCell()
+            view.addUnitCell(
+                0,
+                {
+                    "box": {},
+                    "astyle": {"hidden": True},
+                    "bstyle": {"hidden": True},
+                    "cstyle": {"hidden": True},
+                    "alabel": "",
+                    "blabel": "",
+                    "clabel": "",
+                },
+            )
     else:
         target = structure
         view.addModel(target.to(fmt="xyz"), "xyz")
@@ -526,6 +563,14 @@ def build_py3dmol_view(
                 for geom_type, props in base_style.items()
             }
             view.setStyle({"elem": symbol}, custom_style)
+
+    if axes is True:
+        axes = "auto"
+    elif axes is False:
+        axes = None
+
+    if axes == "auto":
+        axes = "cell" if isinstance(target, Structure) else "cartesian"
 
     if axes is not None:
         _add_axes_gizmo(view, target=target, mode=axes, length=axes_length)

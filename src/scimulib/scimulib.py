@@ -664,7 +664,7 @@ class ChemicalEntity:
         repeat: tuple[int, int, int] = (1, 1, 1),
         show_unit_cell: bool = True,
         element_colors: Mapping[str, str] | None = None,
-        axes: AxesMode | None = "cartesian",
+        axes: AxesMode | bool | None = "auto",
         axes_length: float = 2.0,
         hover_labels: bool | LabelMode = True,
         index_base: Literal[0, 1] = 0,
@@ -683,8 +683,10 @@ class ChemicalEntity:
                 `Structure` objects. Defaults to True.
             element_colors: Optional mapping from element symbols to CSS or hex
                 color strings that overrides the default Jmol colors.
-            axes: Reference axes fixed in the viewer's lower-right corner
-                (`'cartesian'`, `'cell'`, or `None` to hide). Defaults to `'cartesian'`.
+            axes: Reference axes fixed in the viewer's lower-right corner. `'auto'`
+                shows lattice directions for periodic structures and Cartesian
+                directions for molecules. `False` or `None` hides the overlay.
+                Defaults to `'auto'`.
             axes_length: Scale factor for the overlay arrows. Defaults to 2.0.
             hover_labels: Controls interactive mouseover tooltips on atoms. Defaults
                 to True.
@@ -717,7 +719,7 @@ class ChemicalEntity:
         style: RenderStyle = "ball_and_stick",
         repeat: tuple[int, int, int] = (1, 1, 1),
         show_unit_cell: bool = True,
-        axes: AxesMode | None = "cartesian",
+        axes: AxesMode | bool | None = "auto",
         axes_length: float = 2.0,
         hover_labels: bool | LabelMode = True,
         index_base: Literal[0, 1] = 0,
@@ -741,8 +743,9 @@ class ChemicalEntity:
                 Defaults to `(1, 1, 1)`.
             show_unit_cell: Whether to draw the unit cell for periodic structures.
                 Defaults to True.
-            axes: Reference axes in the lower-right corner (`'cartesian'`, `'cell'`,
-                or `None` to hide). Defaults to `'cartesian'`.
+            axes: Reference axes in the lower-right corner. `'auto'` shows lattice
+                directions for periodic structures and Cartesian directions for
+                molecules. `False` or `None` hides the overlay. Defaults to `'auto'`.
             axes_length: Scale factor for the overlay arrows. Defaults to 2.0.
             hover_labels: Controls interactive mouseover tooltips on atoms.
                 Defaults to True.
@@ -790,31 +793,33 @@ class ChemicalEntity:
 
     def visualize_bader_net_charge(
         self,
+        *,
         width: int = 800,
         height: int = 600,
-        style: str = "default",
-        repeat: bool = True,
+        style: RenderStyle = "ball_and_stick",
+        repeat: tuple[int, int, int] = (1, 1, 1),
         show_unit_cell: bool = True,
-        axes: bool = True,
-        axes_length: float = 1.0,
-        hover_labels: bool = True,
-        index_base: int = 0,
+        axes: AxesMode | bool | None = "auto",
+        axes_length: float = 2.0,
+        hover_labels: bool | LabelMode = True,
+        index_base: Literal[0, 1] = 0,
         cmap: str = "viridis",
         vmin: float | None = None,
         vmax: float | None = None,
         symmetric_clim: bool = False,
         value_format: str = ".2f",
-    ):
+    ) -> Any:
         """
         Visualize the Bader net charge on the structure.
 
         Args:
             width: Width of the viewer in pixels.
             height: Height of the viewer in pixels.
-            style: Visualization style.
-            repeat: Whether to repeat the unit cell.
+            style: Molecular rendering preset. Defaults to `'ball_and_stick'`.
+            repeat: Supercell replication factors. Defaults to `(1, 1, 1)`.
             show_unit_cell: Whether to show the unit cell.
-            axes: Whether to show axes.
+            axes: Axes mode. Defaults to `'auto'`, which displays lattice
+                directions externally for periodic structures.
             axes_length: Length of the axes.
             hover_labels: Whether to show hover labels.
             index_base: Base index for site labels.
@@ -846,31 +851,33 @@ class ChemicalEntity:
 
     def visualize_bader_magnetic_moment(
         self,
+        *,
         width: int = 800,
         height: int = 600,
-        style: str = "default",
-        repeat: bool = True,
+        style: RenderStyle = "ball_and_stick",
+        repeat: tuple[int, int, int] = (1, 1, 1),
         show_unit_cell: bool = True,
-        axes: bool = True,
-        axes_length: float = 1.0,
-        hover_labels: bool = True,
-        index_base: int = 0,
+        axes: AxesMode | bool | None = "auto",
+        axes_length: float = 2.0,
+        hover_labels: bool | LabelMode = True,
+        index_base: Literal[0, 1] = 0,
         cmap: str = "viridis",
         vmin: float | None = None,
         vmax: float | None = None,
         symmetric_clim: bool = False,
         value_format: str = ".2f",
-    ):
+    ) -> Any:
         """
         Visualize Bader magnetic moments on the sites.
 
         Args:
             width: Width of the viewer in pixels.
             height: Height of the viewer in pixels.
-            style: Visualization style.
-            repeat: Whether to repeat the unit cell.
+            style: Molecular rendering preset. Defaults to `'ball_and_stick'`.
+            repeat: Supercell replication factors. Defaults to `(1, 1, 1)`.
             show_unit_cell: Whether to show the unit cell.
-            axes: Whether to show axes.
+            axes: Axes mode. Defaults to `'auto'`, which displays lattice
+                directions externally for periodic structures.
             axes_length: Length of the axes.
             hover_labels: Whether to show hover labels.
             index_base: Base index for site labels.
@@ -905,18 +912,19 @@ class ChemicalEntity:
 
     def plot_site_property(
         self,
-        property_name,
-        by_type=True,
-        sum_by_type=False,
-        element_colors=None,
-        type_colors=None,
-        decimals=2,
-        ylabel=None,
-        title=None,
-        figsize=(4.8, 4.5),
-        ax=None,
-        show=True,
-    ):
+        property_name: str,
+        *,
+        by_type: bool = True,
+        sum_by_type: bool = False,
+        element_colors: Mapping[str, str] | None = None,
+        type_colors: Mapping[str, str] | Sequence[str] | None = None,
+        decimals: int = 2,
+        ylabel: str | None = None,
+        title: str | None = None,
+        figsize: tuple[float, float] = (4.8, 4.5),
+        ax: plt.Axes | None = None,
+        show: bool = True,
+    ) -> tuple[plt.Figure, plt.Axes]:
         """
         Sum and plot a scalar atomic site property as a signed bar chart.
 
@@ -996,10 +1004,15 @@ class ChemicalEntity:
 
     def plot_bader_net_charges(
         self,
+        *,
         by_type: bool = True,
         sum_by_type: bool = False,
-        element_colors: dict[str, str] | None = None,
-        type_colors: dict[str, str] | None = None,
+        element_colors: Mapping[str, str] | None = None,
+        type_colors: Mapping[str, str] | Sequence[str] | None = None,
+        decimals: int = 2,
+        ylabel: str | None = "Bader net charge (a.u.)",
+        title: str | None = "Bader net charges",
+        figsize: tuple[float, float] = (4.8, 4.5),
         ax: plt.Axes | None = None,
         show: bool = True,
     ) -> tuple[plt.Figure, plt.Axes]:
@@ -1031,14 +1044,18 @@ class ChemicalEntity:
             sum_by_type (bool, optional): Whether to sum all species within
                 each type group when `type_key` groupings exist. Defaults to
                 `False`.
-            element_colors (dict[str, str] | None, optional): Custom mapping
+            element_colors (Mapping[str, str] | None, optional): Custom mapping
                 from element symbols to Matplotlib colors. Any element missing
                 from this dictionary falls back to `DEFAULT_ELEMENT_COLORS`.
                 Defaults to `None`.
-            type_colors (dict[str, str] | None, optional): Custom mapping from
-                type group names to Matplotlib colors when `sum_by_type` is
-                `True`. Missing entries fall back to `DEFAULT_TYPE_COLORS`.
-                Defaults to `None`.
+            type_colors (Mapping[str, str] | Sequence[str] | None, optional):
+                Custom mapping or ordered sequence of type-group colors when
+                `sum_by_type` is `True`. Missing entries fall back to
+                `DEFAULT_TYPE_COLORS`. Defaults to `None`.
+            decimals (int, optional): Decimal places for bar annotations.
+            ylabel (str | None, optional): Y-axis label.
+            title (str | None, optional): Chart title.
+            figsize (tuple[float, float], optional): Figure size when `ax` is `None`.
             ax (plt.Axes | None, optional): Existing axes to draw on, useful
                 for multi-panel figures or insets. If `None`, a new figure and
                 axes are created. Defaults to `None`.
@@ -1054,27 +1071,32 @@ class ChemicalEntity:
             ValueError: If `"bader_net_charge"` is not a 1D scalar site
                 property, contains non-finite values, or has no values to plot.
         """
-        fig, ax = self.plot_site_property(
+        self.bader_net_charges
+        return self.plot_site_property(
             property_name="bader_net_charge",
             by_type=by_type,
             sum_by_type=sum_by_type,
             element_colors=element_colors,
             type_colors=type_colors,
-            decimals=2,
-            ylabel="Bader net charge (a.u.)",
-            title="Bader net charges",
-            figsize=(4.8, 4.5),
+            decimals=decimals,
+            ylabel=ylabel,
+            title=title,
+            figsize=figsize,
             ax=ax,
             show=show,
         )
-        return fig, ax
 
     def plot_bader_magnetic_moments(
         self,
+        *,
         by_type: bool = True,
         sum_by_type: bool = False,
-        element_colors: dict[str, str] | None = None,
-        type_colors: dict[str, str] | None = None,
+        element_colors: Mapping[str, str] | None = None,
+        type_colors: Mapping[str, str] | Sequence[str] | None = None,
+        decimals: int = 2,
+        ylabel: str | None = r"Bader magnetic moment ($\mu_\mathrm{B}$)",
+        title: str | None = "Bader magnetic moments",
+        figsize: tuple[float, float] = (4.8, 4.5),
         ax: plt.Axes | None = None,
         show: bool = True,
     ) -> tuple[plt.Figure, plt.Axes]:
@@ -1107,14 +1129,18 @@ class ChemicalEntity:
             sum_by_type (bool, optional): Whether to sum all species within
                 each type group when `type_key` groupings exist. Defaults to
                 `False`.
-            element_colors (dict[str, str] | None, optional): Custom mapping
+            element_colors (Mapping[str, str] | None, optional): Custom mapping
                 from element symbols to Matplotlib colors. Any element missing
                 from this dictionary falls back to `DEFAULT_ELEMENT_COLORS`.
                 Defaults to `None`.
-            type_colors (dict[str, str] | None, optional): Custom mapping from
-                type group names to Matplotlib colors when `sum_by_type` is
-                `True`. Missing entries fall back to `DEFAULT_TYPE_COLORS`.
-                Defaults to `None`.
+            type_colors (Mapping[str, str] | Sequence[str] | None, optional):
+                Custom mapping or ordered sequence of type-group colors when
+                `sum_by_type` is `True`. Missing entries fall back to
+                `DEFAULT_TYPE_COLORS`. Defaults to `None`.
+            decimals (int, optional): Decimal places for bar annotations.
+            ylabel (str | None, optional): Y-axis label.
+            title (str | None, optional): Chart title.
+            figsize (tuple[float, float], optional): Figure size when `ax` is `None`.
             ax (plt.Axes | None, optional): Existing axes to draw on, useful
                 for multi-panel figures or insets. If `None`, a new figure and
                 axes are created. Defaults to `None`.
@@ -1130,20 +1156,19 @@ class ChemicalEntity:
             ValueError: If `"bader_magmom"` is not a 1D scalar site property,
                 contains non-finite values, or has no values to plot.
         """
-        fig, ax = self.plot_site_property(
+        return self.plot_site_property(
             property_name="bader_magmom",
             by_type=by_type,
             sum_by_type=sum_by_type,
             element_colors=element_colors,
             type_colors=type_colors,
-            decimals=2,
-            ylabel=r"Bader magnetic moment ($\mu_\mathrm{B}$)",
-            title="Bader magnetic moments",
-            figsize=(4.8, 4.5),
+            decimals=decimals,
+            ylabel=ylabel,
+            title=title,
+            figsize=figsize,
             ax=ax,
             show=show,
         )
-        return fig, ax
 
     # --- Private Helper Methods ---
     # This last section contains private helper methods, which includes:
