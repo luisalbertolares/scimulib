@@ -370,7 +370,19 @@ def same_atom_count(entry: Entry) -> None:
 
 def same_geometry(entry: Entry) -> None:
     """Atomic positions must match the target's, ignoring species."""
-    if not entry.target.has_same_geometry(entry.ref, ignore_species=True):
+    _check_same_geometry(entry)
+
+
+def same_geometry_nonperiodic(entry: Entry) -> None:
+    """Atomic positions must match as molecules, ignoring species and the cell."""
+    _check_same_geometry(entry, ignore_periodicity=True)
+
+
+def _check_same_geometry(entry: Entry, *, ignore_periodicity: bool = False) -> None:
+    options = {"ignore_species": True}
+    if ignore_periodicity:
+        options["ignore_periodicity"] = True
+    if not entry.target.has_same_geometry(entry.ref, **options):
         raise MismatchedGeometryError(
             f"{entry.label.capitalize()} references must share the same geometry "
             f"as {entry.target.name}."

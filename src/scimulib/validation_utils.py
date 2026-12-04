@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING
 from scimulib.exceptions import EnergyCalculationError, StoichiometryError
 from scimulib.references import (
     Entry, ReferenceSpec, Refs, stored_keys_in_target, single_species, key_in_composition, 
-    same_atom_count, keys_cover_target, select_target_species, keys_within, keys_cover, same_geometry
+    same_atom_count, keys_cover_target, select_target_species, keys_within, keys_cover,
+    same_geometry, same_geometry_nonperiodic
 )
 from pymatgen.core import Element
 
@@ -184,7 +185,7 @@ _RELAXED_CLUSTER = ReferenceSpec(
     set_rules=(keys_cover_target,),
     select=select_target_species,
 )
-_FROZEN_CLUSTER = _RELAXED_CLUSTER.extended("frozen cluster", same_geometry)
+_FROZEN_CLUSTER = _RELAXED_CLUSTER.extended("frozen cluster", same_geometry_nonperiodic)
 
 _SUPPORTED_RELAXED = ReferenceSpec(
     "supported cluster",

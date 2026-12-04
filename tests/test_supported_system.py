@@ -167,6 +167,18 @@ def test_supported_frozen_spec_checks_geometry_after_composition():
     ) == {"Au": -18, "Cu": -16}
 
 
+def test_supported_frozen_comparison_keeps_periodicity(monkeypatch):
+    calls = []
+
+    def same_geometry(target, other, **kwargs):
+        calls.append(kwargs)
+        return True
+
+    monkeypatch.setattr(ChemicalEntity, "has_same_geometry", same_geometry)
+    assert supported().interaction_mixing_energy(Au=reference("Au", -18), Cu=-16) == pytest.approx(-3)
+    assert calls == [{"ignore_species": True}]
+
+
 @pytest.mark.parametrize("method", [
     "ideal_cohesive_energy", "mixing_energy", "strain_mixing_energy",
     "interaction_mixing_energy",

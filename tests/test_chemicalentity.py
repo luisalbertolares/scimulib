@@ -218,6 +218,72 @@ def test_molecular_geometry_comparison_uses_real_species_without_mutation(monkey
     assert reference.atomic_symbols == ["Au", "Au"]
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_geometry_comparison_can_ignore_periodicity(reverse):
+    pytest.importorskip("openbabel")
+    coords = [[1, 1, 1], [1.75, 1, 1]]
+    periodic = ChemicalEntity(
+        "periodic", geometry=Structure(
+            Lattice.cubic(10), ["H", "H"], coords, coords_are_cartesian=True
+        )
+    )
+    molecule = ChemicalEntity("molecule", geometry=Molecule(["H", "H"], coords))
+    different = ChemicalEntity(
+        "different", geometry=Molecule(["H", "H"], [[1, 1, 1], [2, 1, 1]])
+    )
+    other_species = ChemicalEntity("other species", geometry=Molecule(["H", "He"], coords))
+    first, second = (molecule, periodic) if reverse else (periodic, molecule)
+
+    with pytest.raises(TypeError, match="different types"):
+        first.has_same_geometry(second)
+    assert first.has_same_geometry(second, ignore_periodicity=True)
+    assert not periodic.has_same_geometry(different, ignore_periodicity=True)
+    assert periodic.has_same_geometry(different, ignore_periodicity=True, mol_tol=0.2)
+    assert not periodic.has_same_geometry(other_species, ignore_periodicity=True)
+    assert periodic.has_same_geometry(
+        other_species, ignore_species=True, ignore_periodicity=True
+    )
+    assert isinstance(periodic.geometry, Structure)
+    assert periodic.atomic_symbols == ["H", "H"]
+    np.testing.assert_allclose(periodic.cartesian_coords, coords)
+
+
+def test_ignore_periodicity_compares_two_structures_as_molecules():
+    pytest.importorskip("openbabel")
+    coords = [[1, 1, 1], [1.75, 1, 1]]
+    first = ChemicalEntity("first", geometry=Structure(
+        Lattice.cubic(10), ["H", "H"], coords, coords_are_cartesian=True
+    ))
+    second = ChemicalEntity("second", geometry=Structure(
+        Lattice.cubic(20), ["H", "H"], coords, coords_are_cartesian=True
+    ))
+
+    assert not first.has_same_geometry(second)
+    assert first.has_same_geometry(second, ignore_periodicity=True)
+
+
+def test_frozen_cluster_energy_accepts_periodic_chemical_entity():
+    pytest.importorskip("openbabel")
+    coords = [[1, 1, 1], [3, 1, 1]]
+    alloy = Nanocluster("alloy", -6, geometry=Molecule(["Au", "Cu"], coords))
+    frozen = ChemicalEntity("Au2", -3, geometry=Structure(
+        Lattice.cubic(10), ["Au", "Au"], coords, coords_are_cartesian=True
+    ))
+    assert alloy.interaction_mixing_energy(Au=frozen, Cu=-4) == pytest.approx(-2.5)
+    assert alloy.strain_mixing_energy(Au=(frozen, -4), Cu=(-4, -6)) == pytest.approx(1.5)
+    stored = Nanocluster(
+        "stored", -6, geometry=Molecule(["Au", "Cu"], coords),
+        frozen_references={"Au": frozen, "Cu": -4},
+    )
+    assert stored.interaction_mixing_energy() == pytest.approx(-2.5)
+    frozen.geometry = Structure(
+        Lattice.cubic(10), ["Au", "Au"], [[1, 1, 1], [4, 1, 1]],
+        coords_are_cartesian=True,
+    )
+    with pytest.raises(MismatchedGeometryError):
+        stored.interaction_mixing_energy()
+
+
 def test_frozen_cluster_geometry_comparison_with_openbabel():
     pytest.importorskip("openbabel")
     geometry = Molecule(test_structure.species, test_structure.cart_coords)

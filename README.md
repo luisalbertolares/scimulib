@@ -134,7 +134,13 @@ Other useful common geometry properties and methods include:
 - `composition`, `atomic_fractions`, `symbols`, `atomic_symbols`,
   `cartesian_coords`, and, for periodic structures, `fractional_coords`.
 - `has_same_geometry(other, ...)` to compare compatible molecular or periodic
-  geometries.
+  geometries. Use `ignore_periodicity=True` to compare as molecules, including
+  when one geometry is a `Structure` and the other a `Molecule`. This converts
+  structures temporarily using Cartesian coordinates and ignores the cell;
+  clusters split across periodic boundaries must first be reconstructed.
+  The default is `False`, which preserves periodic structure comparisons and
+  rejects mixed geometry types. Non-periodic comparisons use `mol_tol`, not
+  the lattice, site, or angle tolerances.
 - `bader_charges`, `bader_net_charges`, and `bader_magnetic_moments` for
   per-site values. The summed Bader properties are described in
   [Summed Site Properties Analysis](#summed-site-properties-analysis). Net Bader
@@ -311,7 +317,8 @@ Its energy methods are:
   to frozen monometallic cluster references.
 
 Cluster references supplied as entities are checked for their species and atom
-count. Frozen entity references are also checked against the target geometry.
+count. Frozen entity references are also checked against the target geometry
+as non-periodic molecules, even if a reference is a periodic `Structure`.
 Numeric energies cannot be checked for geometry or composition.
 
 ### `Surface`

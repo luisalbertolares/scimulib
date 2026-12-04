@@ -459,10 +459,10 @@ class ChemicalEntity:
         angle_tol: float = 1.0,
         mol_tol: float = 0.01,
         ignore_species: bool = False,
+        ignore_periodicity: bool = False,
     ) -> bool:
         """
-        Determines if the geometry of this structure is the same as another structure,
-        within the specified tolerances. Can optionally ignore species.
+        Determine whether two geometries match within the specified tolerances.
 
         Args:
             other (ChemicalEntity): The other entity to compare with.
@@ -472,6 +472,10 @@ class ChemicalEntity:
             mol_tol (float): Tolerance for molecule comparison.
             ignore_species (bool): Whether to compare positions without regard
                 to the species or their distribution.
+            ignore_periodicity (bool): Compare as molecules, converting any
+                Structure from its Cartesian coordinates and ignoring its cell.
+                Clusters split across periodic boundaries must be reconstructed
+                before comparison. Defaults to False.
 
         Returns:
             bool: True if the geometries are considered the same, False otherwise.
@@ -481,6 +485,12 @@ class ChemicalEntity:
         """
         geom_a = self._require_geometry
         geom_b = other._require_geometry
+
+        if ignore_periodicity:
+            if isinstance(geom_a, Structure):
+                geom_a = Molecule([site.species for site in geom_a], geom_a.cart_coords)
+            if isinstance(geom_b, Structure):
+                geom_b = Molecule([site.species for site in geom_b], geom_b.cart_coords)
 
         if isinstance(geom_a, Structure) and isinstance(geom_b, Structure):
             matcher = StructureMatcher(ltol=ltol, stol=stol, angle_tol=angle_tol)
@@ -1434,7 +1444,8 @@ class Nanocluster(ChemicalEntity):
             **named_clusters: Element symbols mapped to `(frozen, relaxed)` pairs
                 of `ChemicalEntity` references or numeric total energies. Entity
                 references must be monometallic and match the nanocluster's atom
-                count; frozen entity references must also match its geometry.
+                count; frozen entity references must also match its geometry,
+                ignoring periodicity.
                 Geometry and atom counts cannot be checked for numeric references.
 
         Returns:
@@ -1491,7 +1502,8 @@ class Nanocluster(ChemicalEntity):
         Args:
             **named_clusters: Element symbols mapped to frozen monometallic
                 `ChemicalEntity` references or numeric total energies. Entity
-                references must match the nanocluster's atom count and geometry;
+                references must match the nanocluster's atom count and geometry,
+                ignoring periodicity;
                 numeric references cannot be checked for either.
 
         Returns:
