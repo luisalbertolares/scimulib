@@ -16,7 +16,7 @@ dynamic = ["dependencies"]
 
 [project.optional-dependencies]
 visualization = ["matplotlib", "py3Dmol"]
-test = ["pytest", "openbabel-wheel"]
+test = ["pytest"]
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}

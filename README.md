@@ -23,6 +23,15 @@ python -m pip install ".[visualization]"
 To run the test suite, install its optional dependency with
 `python -m pip install ".[test]"`.
 
+### Google Colab Setup
+
+If you plan to use `scimulib` in Google Colab, install it with its visualization
+dependencies. Open Babel's Python bindings are installed as a package dependency:
+
+```python
+!pip install -q "scimulib[visualization] @ git+https://github.com/luisalbertolares/scimulib.git"
+```
+
 The classes described below are defined in `scimulib.scimulib`:
 
 ```python
